@@ -1,0 +1,46 @@
+# Build plan
+
+Each item is one commit. Live migration is left out: it needs two servers with
+shared storage, and this project is tested on single-server installs.
+
+## 1. Foundation
+
+- [x] Add this plan
+- [ ] Set up the Rust workspace: `retcon`, agent, witness and guest service
+- [ ] Connect to Virtax and map how machines, points and disks are related
+- [ ] Agent: scan memory, disks and the drive for plain, hex and base64 copies
+
+## 2. Core rotation
+
+- [ ] Agent: rewrite the key in a paused machine
+- [ ] `retcon scan`: show where the key is, and change nothing
+- [ ] Put the new key in the secret store
+- [ ] Repair running machines
+- [ ] Witness: a host service that accepts only the new key
+- [ ] Repair points in forks with no internet access
+- [ ] Remove the old key from memory layers
+- [ ] Wipe the drive, then keep the repaired points
+
+## 3. Full coverage
+
+- [ ] Repair sleeping machines
+- [ ] Guest service: fix files, and say when a copy starts or wakes
+- [ ] Resume a rotation that was interrupted
+- [ ] `retcon rotate`: everything in one command, with a report as proof
+- [ ] `retcon guard`: flag new points that contain a revoked key
+
+## 4. More Virtax features
+
+- [ ] Wake a repaired machine with a real request
+- [ ] Labels for what was repaired, and pins for fast starts
+- [ ] Metrics and a Grafana dashboard
+- [ ] EFI machines, with nothing installed inside
+
+## 5. Hardening
+
+- [ ] Failure tests: wrong key, crash midway, many machines on one point
+- [ ] A repeatable demo with measured timings
+
+## 6. Submission
+
+- [ ] README: what works, results and limits
