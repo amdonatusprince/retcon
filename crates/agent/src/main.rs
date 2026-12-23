@@ -1,6 +1,9 @@
 //! Retcon's agent: runs as root on a Virtax worker, and reads and rewrites
 //! what only root can: the memory of machines and the pool.
 
+mod held;
+mod memory;
+mod pool;
 mod serve;
 
 use std::path::PathBuf;
@@ -14,6 +17,9 @@ struct Args {
     /// Where to listen. Only root can open the socket.
     #[arg(long, default_value = wire::SOCKET)]
     socket: PathBuf,
+    /// The file that is the cluster's pool.
+    #[arg(long, default_value = pool::FILE)]
+    pool: PathBuf,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -23,5 +29,5 @@ fn main() -> anyhow::Result<()> {
         unsafe { libc::geteuid() } == 0,
         "the agent must run as root"
     );
-    serve::serve(&args.socket)
+    serve::serve(&args.socket, &args.pool)
 }

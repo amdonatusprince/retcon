@@ -7,10 +7,12 @@ use anyhow::{Context, Result};
 use retcon_core::wire::{self, Answer, Ask, Hello};
 use serde_json::Value;
 
-/// What an agent needs on its worker.
-const NEEDS: [&str; 2] = ["/dev/virtax-control", "/var/lib/virtax/worker/held.json"];
+use crate::{memory, pool};
 
-pub fn serve(socket: &Path) -> Result<()> {
+/// What an agent needs on its worker.
+const NEEDS: [&str; 2] = [memory::CONTROL, pool::ROOT];
+
+pub fn serve(socket: &Path, pool: &Path) -> Result<()> {
     if let Some(directory) = socket.parent() {
         std::fs::DirBuilder::new()
             .recursive(true)
@@ -30,8 +32,9 @@ pub fn serve(socket: &Path) -> Result<()> {
     println!("retcon-agent listens on {}", socket.display());
     for stream in listener.incoming() {
         let stream = stream?;
+        let pool = pool.to_owned();
         std::thread::spawn(move || {
-            if let Err(error) = talk(stream) {
+            if let Err(error) = talk(stream, &pool) {
                 eprintln!("a question was not answered: {error:#}");
             }
         });
@@ -39,13 +42,12 @@ pub fn serve(socket: &Path) -> Result<()> {
     Ok(())
 }
 
-fn talk(mut stream: UnixStream) -> Result<()> {
+fn talk(mut stream: UnixStream, pool: &Path) -> Result<()> {
     let line = retcon_core::Zeroizing::new(wire::read_line(&stream)?);
     // The error of a question that cannot be read could quote a key in it.
     let answer = match serde_json::from_str(&line) {
-        Ok(ask) => {
-            answer(ask).map_or_else(|error| Answer::Refused(format!("{error:#}")), Answer::Done)
-        }
+        Ok(ask) => answer(ask, pool)
+            .map_or_else(|error| Answer::Refused(format!("{error:#}")), Answer::Done),
         Err(_) => {
             Answer::Refused("the question cannot be read: is the agent as new as retcon?".into())
         }
@@ -54,23 +56,32 @@ fn talk(mut stream: UnixStream) -> Result<()> {
     Ok(())
 }
 
-fn answer(ask: Ask) -> Result<Value> {
+fn answer(ask: Ask, pool: &Path) -> Result<Value> {
     Ok(match ask {
-        Ask::Hello => serde_json::to_value(hello())?,
+        Ask::Hello => serde_json::to_value(hello(pool))?,
+        Ask::Scan { machine, key } => serde_json::to_value(memory::scan(&machine, &key)?)?,
+        Ask::Trace { key } => serde_json::to_value(pool::trace(pool, &key)?)?,
     })
 }
 
-fn hello() -> Hello {
+fn hello(pool: &Path) -> Hello {
+    let mut lacks: Vec<String> = NEEDS
+        .iter()
+        .filter(|path| !Path::new(path).exists())
+        .map(|path| (*path).into())
+        .collect();
+    if let Err(error) = memory::known_module() {
+        lacks.push(format!("{error:#}"));
+    }
+    if !pool.is_file() {
+        lacks.push(format!("a pool that is a file: {}", pool.display()));
+    }
     Hello {
         version: env!("CARGO_PKG_VERSION").into(),
         host: std::fs::read_to_string("/proc/sys/kernel/hostname")
             .unwrap_or_default()
             .trim()
             .into(),
-        lacks: NEEDS
-            .iter()
-            .filter(|path| !Path::new(path).exists())
-            .map(|path| (*path).into())
-            .collect(),
+        lacks,
     }
 }

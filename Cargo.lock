@@ -956,7 +956,9 @@ dependencies = [
  "clap",
  "libc",
  "retcon-core",
+ "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

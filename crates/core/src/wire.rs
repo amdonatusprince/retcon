@@ -9,6 +9,8 @@ use std::path::Path;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::{Found, Secret};
+
 pub const SOCKET: &str = "/run/retcon/agent.sock";
 /// More than any question or answer: a peer that sends more is refused.
 pub const MOST: u64 = 16 << 20;
@@ -18,6 +20,73 @@ pub const MOST: u64 = 16 << 20;
 pub enum Ask {
     /// Which agent this is, and what it can reach.
     Hello,
+    /// The memory of a machine: as it sees it, and each layer under it.
+    Scan { machine: String, key: Secret },
+    /// The pool, and the worker's own files beside it.
+    Trace { key: Secret },
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Scanned {
+    /// Copies in the memory as the machine sees it now.
+    pub seen: Found,
+    /// Copies in each layer under it, those it no longer sees too.
+    pub layers: ByName<Found>,
+}
+
+impl Scanned {
+    pub fn is_clean(&self) -> bool {
+        self.seen.is_empty() && self.layers.values().all(Found::is_empty)
+    }
+}
+
+/// A segment of the pool that holds the key.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Segment {
+    pub number: u64,
+    pub kind: Kind,
+    /// The layer it was last begun for. It may be free by now.
+    pub layer: String,
+    pub copies: Found,
+    /// The machines on this worker that have the layer. With none, the segment
+    /// is free, or a point's: Virtax does not say which on the worker.
+    pub machines: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    DiskLog,
+    DiskMap,
+    Memory,
+    State,
+    Checkpoint,
+    /// Never used, or no segment of Virtax's.
+    None,
+}
+
+impl Kind {
+    pub fn is_disk(self) -> bool {
+        matches!(self, Self::DiskLog | Self::DiskMap)
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Traced {
+    pub segments: Vec<Segment>,
+    /// The worker's own files beside the pool that hold the key.
+    pub beside: ByName<Found>,
+}
+
+impl Traced {
+    pub fn is_clean(&self) -> bool {
+        self.segments.is_empty() && self.beside.is_empty()
+    }
+
+    pub fn copies(&self) -> u64 {
+        let segments = self.segments.iter().map(|segment| segment.copies.total());
+        segments.chain(self.beside.values().map(Found::total)).sum()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

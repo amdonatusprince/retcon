@@ -1,0 +1,55 @@
+name: tests
+on:
+  push:
+    branches: [build]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy -q --workspace --all-targets -- -D warnings
+      - run: cargo test -q --workspace
+      - name: Build the programs
+        run: |
+          cargo build -q --release -p retcon
+          cargo build -q --release --target x86_64-unknown-linux-musl -p retcon-agent -p retcon-witness -p retcon-guest
+          mkdir bin; cp target/release/retcon target/x86_64-unknown-linux-musl/release/retcon-{agent,witness,guest} bin/
+          tar cf bin.tar bin
+      - uses: actions/upload-artifact@v4
+        with: { name: bin, path: bin.tar, retention-days: 3 }
+  cluster:
+    needs: build
+    name: ${{ matrix.test }}
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [agent]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: bin }
+      - name: Make room on the runner
+        run: |
+          tar xf bin.tar
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+            /usr/share/swift /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/PyPy
+      - run: proofs/install.sh
+      - run: python3 tests/${{ matrix.test }}.py
+      - name: What the programs said
+        if: failure()
+        run: |
+          tail -50 agent.log || true
+          sudo journalctl --no-pager -n 80 -u 'virtax-*' | cut -c1-400 || true

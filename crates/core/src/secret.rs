@@ -6,6 +6,8 @@ use zeroize::Zeroizing;
 
 /// Shorter keys would be found by chance in gigabytes of memory.
 pub const SHORTEST: usize = 16;
+/// In hexadecimal, no longer than half of a page.
+pub const LONGEST: usize = 1024;
 
 /// A key. It is never printed, and its bytes are cleared when it is dropped.
 #[derive(Clone, PartialEq, Eq)]
@@ -14,6 +16,12 @@ pub struct Secret(Zeroizing<Vec<u8>>);
 impl Secret {
     pub fn new(bytes: impl Into<Vec<u8>>) -> Result<Self, String> {
         let bytes = Zeroizing::new(bytes.into());
+        if bytes.len() > LONGEST {
+            return Err(format!(
+                "the key has {} bytes, and Retcon takes at most {LONGEST}",
+                bytes.len()
+            ));
+        }
         if bytes.len() < SHORTEST {
             return Err(format!(
                 "the key has {} bytes, and Retcon needs at least {SHORTEST} to find it safely",

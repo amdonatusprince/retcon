@@ -174,15 +174,6 @@ impl Finder {
         }
     }
 
-    /// The longest thing looked for: how much two pieces must overlap.
-    pub fn longest(&self) -> usize {
-        self.patterns
-            .iter()
-            .map(|each| each.needle.len())
-            .max()
-            .unwrap_or(0)
-    }
-
     /// Every whole copy in `data`.
     pub fn hits(&self, data: &[u8]) -> Vec<Hit> {
         let mut hits = Vec::new();
@@ -326,6 +317,66 @@ impl Finder {
     }
 }
 
+/// Counts copies in bytes that come in pieces, so that a machine's memory or a
+/// pool is never held whole. Pieces are whole pages, but for the last.
+pub struct Stream<'a> {
+    finder: &'a Finder,
+    /// The last page of what came before, and the piece after it.
+    window: Vec<u8>,
+    kept: usize,
+    base: u64,
+}
+
+impl Finder {
+    /// `at` is where the first piece is: a whole number of pages.
+    pub fn stream(&self, at: u64) -> Stream<'_> {
+        Stream {
+            finder: self,
+            window: Vec::new(),
+            kept: 0,
+            base: at,
+        }
+    }
+}
+
+impl Stream<'_> {
+    /// Looks at the next piece, and says where each copy begins.
+    pub fn feed(&mut self, piece: &[u8], mut found: impl FnMut(u64, Form)) {
+        self.window.extend_from_slice(piece);
+        let (kept, len) = (self.kept, self.window.len());
+        for hit in self.finder.hits(&self.window) {
+            if hit.at + self.finder.patterns[hit.pattern].needle.len() > kept {
+                found(self.base + hit.at as u64, hit.form);
+            }
+        }
+        for part in self.finder.parts(&self.window) {
+            // One that ends the window may go on in the next piece: it is
+            // looked at again then, or by `end`.
+            let due = if part.first {
+                part.at + part.len < len
+            } else {
+                part.at >= kept
+            };
+            if due {
+                found(self.base + part.at as u64, Form::Split);
+            }
+        }
+        self.kept = PAGE.min(len);
+        self.window.drain(..len - self.kept);
+        self.base += (len - self.kept) as u64;
+    }
+
+    /// There is nothing after the last piece.
+    pub fn end(self, mut found: impl FnMut(u64, Form)) {
+        let len = self.window.len();
+        for part in self.finder.parts(&self.window) {
+            if part.first && part.at + part.len == len {
+                found(self.base + part.at as u64, Form::Split);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -447,5 +498,47 @@ mod tests {
                 .is_err()
         );
         assert_eq!(data, OLD.as_bytes());
+    }
+
+    #[test]
+    fn pieces_give_the_same_as_the_whole() {
+        let finder = Finder::new(&secret(OLD));
+        let coded = crate::secret::hex(OLD.as_bytes());
+        // Copies on, before and after every edge of pages and pieces.
+        for shift in [0, 1, 10, 20, 39, 40, 41, 79, 80, 2000] {
+            let mut data = vec![0u8; PAGE * 9];
+            for page in 1..9 {
+                let at = page * PAGE - shift;
+                match page % 4 {
+                    0 => data[at..at + 40].copy_from_slice(OLD.as_bytes()),
+                    1 => data[at..at + 80].copy_from_slice(coded.as_bytes()),
+                    2 => data[at..page * PAGE].copy_from_slice(&OLD.repeat(60).as_bytes()[..shift]),
+                    _ => data[page * PAGE..page * PAGE + 40 - shift.min(40)]
+                        .copy_from_slice(&OLD.as_bytes()[shift.min(40)..]),
+                }
+            }
+            let last = data.len() - 25;
+            data[last..].copy_from_slice(&OLD.as_bytes()[..25]);
+            let whole = finder.count(&data);
+            for pages in [1, 2, 3, 9] {
+                let (mut found, mut places) = (Found::default(), Vec::new());
+                let mut stream = finder.stream(PAGE as u64);
+                let mut add = |at, form| {
+                    found.add(form, 1);
+                    places.push((at, form));
+                };
+                for piece in data.chunks(pages * PAGE) {
+                    stream.feed(piece, &mut add);
+                }
+                stream.end(&mut add);
+                assert_eq!(found, whole, "shift {shift}, {pages} pages");
+                for (at, form) in places {
+                    if form == Form::Plain {
+                        let at = at as usize - PAGE;
+                        assert_eq!(&data[at..at + 40], OLD.as_bytes());
+                    }
+                }
+            }
+        }
     }
 }
