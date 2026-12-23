@@ -6,7 +6,7 @@ shared storage, and this project is tested on single-server installs.
 ## 1. Foundation
 
 - [x] Add this plan
-- [ ] Set up the Rust workspace: `retcon`, agent, witness and guest service
+- [x] Set up the Rust workspace: `retcon`, agent, witness and guest service
 - [ ] Connect to Virtax and map how machines, points and disks are related
 - [ ] Agent: scan memory, disks and the drive for plain, hex and base64 copies
 
