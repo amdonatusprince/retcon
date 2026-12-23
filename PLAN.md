@@ -7,7 +7,7 @@ shared storage, and this project is tested on single-server installs.
 
 - [x] Add this plan
 - [x] Set up the Rust workspace: `retcon`, agent, witness and guest service
-- [ ] Connect to Virtax and map how machines, points and disks are related
+- [x] Connect to Virtax and map how machines, points and disks are related
 - [ ] Agent: scan memory, disks and the drive for plain, hex and base64 copies
 
 ## 2. Core rotation

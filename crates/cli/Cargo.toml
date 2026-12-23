@@ -9,6 +9,8 @@ publish.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 retcon-core.workspace = true
+tokio.workspace = true
+virtax.workspace = true
 
 [lints]
 workspace = true
