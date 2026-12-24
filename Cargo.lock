@@ -944,6 +944,8 @@ dependencies = [
  "anyhow",
  "clap",
  "retcon-core",
+ "serde",
+ "serde_json",
  "tokio",
  "virtax",
 ]

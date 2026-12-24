@@ -1,6 +1,8 @@
 //! Retcon: takes a leaked key out of Virtax machines that already exist.
 
+mod keys;
 mod map;
+mod scan;
 
 use std::path::PathBuf;
 
@@ -29,6 +31,15 @@ struct Args {
 enum What {
     /// Check that the cluster and the agent answer and have what Retcon needs.
     Doctor,
+    /// Show where a key is, and change nothing. Exits with 2 if it is anywhere.
+    Scan {
+        /// A file that holds the key, or `-` for standard input.
+        #[arg(long)]
+        key: PathBuf,
+        /// Print the findings as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Show which machines and points come from which.
     Map,
 }
@@ -58,6 +69,17 @@ async fn main() -> anyhow::Result<()> {
                 "the agent lacks {}",
                 hello.lacks.join(", ")
             );
+        }
+        What::Scan { key, json } => {
+            let (key, client) = (keys::read(&key)?, cluster().await?);
+            let findings = scan::scan(&client, &args.agent, &key).await?;
+            match json {
+                true => println!("{}", serde_json::to_string_pretty(&findings)?),
+                false => print!("{findings}"),
+            }
+            if !findings.is_clean() {
+                std::process::exit(2);
+            }
         }
         What::Map => print!("{}", Map::read(&cluster().await?).await?.tree()),
     }

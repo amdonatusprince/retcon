@@ -9,6 +9,8 @@ publish.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 retcon-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 tokio.workspace = true
 virtax.workspace = true
 

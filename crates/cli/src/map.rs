@@ -56,6 +56,17 @@ impl Map {
         })
     }
 
+    /// `id` and all it comes from, as far as that still exists. The last is
+    /// the oldest, and may be gone already.
+    pub fn ancestry(&self, id: &str) -> Vec<String> {
+        self.family.ancestry(id)
+    }
+
+    /// Whether `id` still exists.
+    pub fn knows(&self, id: &str) -> bool {
+        self.family.0.contains_key(id)
+    }
+
     pub fn tree(&self) -> String {
         self.family.tree()
     }
@@ -70,6 +81,21 @@ impl Family {
                 from: from.map(Into::into),
             },
         );
+    }
+
+    fn ancestry(&self, id: &str) -> Vec<String> {
+        let mut line = vec![id.to_owned()];
+        while let Some(from) = line
+            .last()
+            .and_then(|id| self.0.get(id))
+            .and_then(|node| node.from.clone())
+        {
+            if line.contains(&from) {
+                break;
+            }
+            line.push(from);
+        }
+        line
     }
 
     fn tree(&self) -> String {
@@ -129,6 +155,15 @@ mod tests {
             family.add(id, id.into(), from);
         }
         family
+    }
+
+    #[test]
+    fn a_fork_of_a_fork_is_followed_to_the_first_machine() {
+        assert_eq!(
+            family().ancestry("pnt_2"),
+            ["pnt_2", "mch_2", "pnt_1", "mch_1"]
+        );
+        assert_eq!(family().ancestry("pnt_3"), ["pnt_3", "mch_gone"]);
     }
 
     #[test]

@@ -13,7 +13,7 @@ shared storage, and this project is tested on single-server installs.
 ## 2. Core rotation
 
 - [x] Agent: rewrite the key in a paused machine
-- [ ] `retcon scan`: show where the key is, and change nothing
+- [x] `retcon scan`: show where the key is, and change nothing
 - [ ] Put the new key in the secret store
 - [ ] Repair running machines
 - [ ] Witness: a host service that accepts only the new key
