@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use retcon_core::wire::{self, Answer, Ask, Hello};
 use serde_json::Value;
 
-use crate::{memory, pool};
+use crate::{memory, pool, vmm};
 
 /// What an agent needs on its worker.
 const NEEDS: [&str; 2] = [memory::CONTROL, pool::ROOT];
@@ -60,6 +60,9 @@ fn answer(ask: Ask, pool: &Path) -> Result<Value> {
     Ok(match ask {
         Ask::Hello => serde_json::to_value(hello(pool))?,
         Ask::Scan { machine, key } => serde_json::to_value(memory::scan(&machine, &key)?)?,
+        Ask::Rewrite { machine, old, new } => {
+            serde_json::to_value(vmm::rewrite(&machine, &old, &new)?)?
+        }
         Ask::Trace { key } => serde_json::to_value(pool::trace(pool, &key)?)?,
     })
 }

@@ -10,6 +10,8 @@ pub const FILE: &str = "/var/lib/virtax/worker/held.json";
 #[derive(Debug, Deserialize)]
 pub struct Machine {
     pub regions: Vec<Region>,
+    /// Its network devices on this host.
+    pub taps: Vec<String>,
     /// Its disks.
     #[serde(default)]
     pub volumes: Vec<String>,

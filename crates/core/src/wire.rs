@@ -22,6 +22,13 @@ pub enum Ask {
     Hello,
     /// The memory of a machine: as it sees it, and each layer under it.
     Scan { machine: String, key: Secret },
+    /// Put `new` in place of `old` in the memory of a machine, which must be
+    /// paused.
+    Rewrite {
+        machine: String,
+        old: Secret,
+        new: Secret,
+    },
     /// The pool, and the worker's own files beside it.
     Trace { key: Secret },
 }

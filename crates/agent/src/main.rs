@@ -5,6 +5,8 @@ mod held;
 mod memory;
 mod pool;
 mod serve;
+#[cfg_attr(not(target_os = "linux"), path = "vmm_elsewhere.rs")]
+mod vmm;
 
 use std::path::PathBuf;
 
