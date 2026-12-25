@@ -7,7 +7,7 @@ use retcon_core::Secret;
 use retcon_core::wire::{Ask, Hello};
 use virtax::Client;
 
-use crate::scan::ask;
+use crate::scan::{ask, in_memory};
 use crate::store;
 
 pub struct Rotation {
@@ -15,10 +15,18 @@ pub struct Rotation {
     pub agent: PathBuf,
     pub old: Secret,
     pub new: Secret,
+    /// A command that succeeds in a machine that works with the new key.
+    pub check: Option<String>,
 }
 
 impl Rotation {
-    pub fn new(client: Client, agent: PathBuf, old: Secret, new: Secret) -> Result<Self> {
+    pub fn new(
+        client: Client,
+        agent: PathBuf,
+        old: Secret,
+        new: Secret,
+        check: Option<String>,
+    ) -> Result<Self> {
         ensure!(old != new, "the old key and the new one are the same");
         let (was, is) = (old.bytes().len(), new.bytes().len());
         ensure!(
@@ -30,6 +38,7 @@ impl Rotation {
             agent,
             old,
             new,
+            check,
         })
     }
 
@@ -49,6 +58,25 @@ impl Rotation {
         );
         store::set(&self.client, &secret, &self.new).await?;
         println!("  {secret} holds the new key");
+        let failed = self.running().await?;
+        ensure!(failed.is_empty(), "not repaired: {}", failed.join("; "));
         Ok(())
+    }
+
+    /// Repairs every machine whose memory is in this worker's, and says which
+    /// could not be.
+    async fn running(&self) -> Result<Vec<String>> {
+        let mut failed = Vec::new();
+        for machine in self.client.machines().list().await? {
+            let id = machine.id.to_string();
+            if !in_memory(machine.phase) || self.seen(&id)?.seen.is_empty() {
+                continue;
+            }
+            match self.repair(&machine).await {
+                Ok(done) => println!("  machine {id}: {} copies replaced", done.changed.total()),
+                Err(error) => failed.push(format!("machine {id}: {error:#}")),
+            }
+        }
+        Ok(failed)
     }
 }

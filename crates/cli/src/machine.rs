@@ -1,0 +1,125 @@
+//! What Retcon does to one machine.
+
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail, ensure};
+use retcon_core::find::Rewritten;
+use retcon_core::wire::{Ask, Scanned};
+use tokio_stream::StreamExt;
+use virtax::{Arrival, Arriving, Ended, Exec, Machine, MachineHandle, Phase, Written};
+
+use crate::rotate::Rotation;
+use crate::scan::ask;
+
+/// Longer than Virtax takes for any of these steps on a busy worker.
+const STEP: Duration = Duration::from_secs(300);
+
+pub async fn arrive(what: &str, step: Arriving) -> Result<Machine> {
+    let arrival = tokio::time::timeout(STEP, step)
+        .await
+        .with_context(|| format!("{what} took too long"))?;
+    match arrival.with_context(|| what.to_owned())? {
+        Arrival::Arrived(machine) => Ok(machine),
+        Arrival::CalledOff { why, .. } => bail!("{what} was called off: {why}"),
+        Arrival::Overtaken(machine) => {
+            bail!(
+                "{what}: someone else wanted machine {} {} meanwhile",
+                machine.id,
+                machine.wanted
+            )
+        }
+    }
+}
+
+/// Runs a command inside the machine, and gives what it wrote.
+pub async fn run(machine: &MachineHandle, command: &str) -> Result<String> {
+    let exec = Exec::new(["sh", "-c", command]).timeout(Duration::from_secs(60));
+    let mut written = machine.exec(exec, tokio_stream::empty()).await?;
+    let (mut output, mut errors) = (Vec::new(), Vec::new());
+    while let Some(next) = written.next().await {
+        match next? {
+            Written::Output(bytes) => output.extend(bytes),
+            Written::Errors(bytes) => errors.extend(bytes),
+            Written::Exited(Ended::Code(0)) => {
+                return Ok(String::from_utf8_lossy(&output).into_owned());
+            }
+            Written::Exited(ended) => bail!(
+                "it ended with {ended:?}: {}",
+                String::from_utf8_lossy(&errors).trim()
+            ),
+            _ => {}
+        }
+    }
+    bail!("the machine did not say how it ended")
+}
+
+impl Rotation {
+    pub fn seen(&self, machine: &str) -> Result<Scanned> {
+        ask(
+            &self.agent,
+            &Ask::Scan {
+                machine: machine.into(),
+                key: self.old.clone(),
+            },
+        )
+    }
+
+    /// Puts the new key in place of the old in a machine's memory, held still
+    /// meanwhile, and lets it go on. A machine found paused stays so.
+    pub async fn rewrite(&self, machine: &Machine) -> Result<Rewritten> {
+        let (id, handle) = (machine.id.to_string(), self.client.machine(machine));
+        let runs = machine.phase == Phase::Running;
+        if runs {
+            arrive("pausing", handle.pause().wait()).await?;
+        }
+        let question = Ask::Rewrite {
+            machine: id.clone(),
+            old: self.old.clone(),
+            new: self.new.clone(),
+        };
+        let done =
+            ask::<Rewritten>(&self.agent, &question).and_then(|done| Ok((done, self.seen(&id)?)));
+        // Whatever came of it, the machine goes on.
+        if runs {
+            arrive("resuming", handle.resume().wait()).await?;
+        }
+        let (done, after) = done?;
+        ensure!(
+            done.unresolved == 0,
+            "{} copies are split between pages, and their ends were not found",
+            done.unresolved
+        );
+        ensure!(
+            after.seen.is_empty(),
+            "{} copies are left in its memory",
+            after.seen.total()
+        );
+        Ok(done)
+    }
+
+    /// Whether the machine works with the new key, by the operator's own check.
+    pub async fn check(&self, machine: &MachineHandle) -> Result<()> {
+        if let Some(command) = &self.check {
+            // A program may need a moment after it was held still.
+            let mut last = Ok(String::new());
+            for _ in 0..10 {
+                last = run(machine, command).await;
+                if last.is_ok() {
+                    return Ok(());
+                }
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+            last.context("the check failed")?;
+        }
+        Ok(())
+    }
+
+    /// Repairs a machine that runs or is paused.
+    pub async fn repair(&self, machine: &Machine) -> Result<Rewritten> {
+        let done = self.rewrite(machine).await?;
+        if machine.phase == Phase::Running {
+            self.check(&self.client.machine(machine)).await?;
+        }
+        Ok(done)
+    }
+}

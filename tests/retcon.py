@@ -46,3 +46,10 @@ def ask(**what):
 
 def coded(key):
     return key.encode().hex()
+
+
+def rotate(lab, *more, fails=False):
+    done = retcon("rotate", f"{lab.store}/API_KEY", "--old", key_file(lab.old), "--new", key_file(lab.new), *more, fails=fails)
+    print(done.stdout, done.stderr, flush=True)
+    check("no key is ever printed", not any(key in done.stdout + done.stderr for key in (lab.old, lab.new)))
+    return done

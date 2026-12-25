@@ -1,6 +1,7 @@
 //! Retcon: takes a leaked key out of Virtax machines that already exist.
 
 mod keys;
+mod machine;
 mod map;
 mod rotate;
 mod scan;
@@ -52,6 +53,10 @@ enum What {
         /// A file that holds the key to use from now on.
         #[arg(long)]
         new: PathBuf,
+        /// A command run in each machine after its repair, by `sh -c`. It must
+        /// succeed only if the machine works with the new key.
+        #[arg(long)]
+        check: Option<String>,
     },
     /// Show which machines and points come from which.
     Map,
@@ -94,9 +99,14 @@ async fn main() -> anyhow::Result<()> {
                 std::process::exit(2);
             }
         }
-        What::Rotate { secret, old, new } => {
+        What::Rotate {
+            secret,
+            old,
+            new,
+            check,
+        } => {
             let (old, new) = (keys::read(&old)?, keys::read(&new)?);
-            rotate::Rotation::new(cluster().await?, args.agent, old, new)?
+            rotate::Rotation::new(cluster().await?, args.agent, old, new, check)?
                 .run(&secret)
                 .await?;
         }
