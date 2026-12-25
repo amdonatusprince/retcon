@@ -14,7 +14,7 @@ shared storage, and this project is tested on single-server installs.
 
 - [x] Agent: rewrite the key in a paused machine
 - [x] `retcon scan`: show where the key is, and change nothing
-- [ ] Put the new key in the secret store
+- [x] Put the new key in the secret store
 - [ ] Repair running machines
 - [ ] Witness: a host service that accepts only the new key
 - [ ] Repair points in forks with no internet access

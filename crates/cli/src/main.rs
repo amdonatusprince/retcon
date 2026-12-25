@@ -2,7 +2,9 @@
 
 mod keys;
 mod map;
+mod rotate;
 mod scan;
+mod store;
 
 use std::path::PathBuf;
 
@@ -39,6 +41,17 @@ enum What {
         /// Print the findings as JSON.
         #[arg(long)]
         json: bool,
+    },
+    /// Replace a leaked key everywhere this worker has it.
+    Rotate {
+        /// The secret that leaked: its name, or STORE/NAME.
+        secret: String,
+        /// A file that holds the leaked key.
+        #[arg(long)]
+        old: PathBuf,
+        /// A file that holds the key to use from now on.
+        #[arg(long)]
+        new: PathBuf,
     },
     /// Show which machines and points come from which.
     Map,
@@ -80,6 +93,12 @@ async fn main() -> anyhow::Result<()> {
             if !findings.is_clean() {
                 std::process::exit(2);
             }
+        }
+        What::Rotate { secret, old, new } => {
+            let (old, new) = (keys::read(&old)?, keys::read(&new)?);
+            rotate::Rotation::new(cluster().await?, args.agent, old, new)?
+                .run(&secret)
+                .await?;
         }
         What::Map => print!("{}", Map::read(&cluster().await?).await?.tree()),
     }
