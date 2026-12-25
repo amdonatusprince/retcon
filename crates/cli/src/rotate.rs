@@ -58,6 +58,13 @@ impl Rotation {
         );
         store::set(&self.client, &secret, &self.new).await?;
         println!("  {secret} holds the new key");
+        // From here on the old key is refused, as if its issuer had revoked it.
+        ask::<()>(
+            &self.agent,
+            &Ask::Accept {
+                sha256: self.new.sha256(),
+            },
+        )?;
         let failed = self.running().await?;
         ensure!(failed.is_empty(), "not repaired: {}", failed.join("; "));
         Ok(())

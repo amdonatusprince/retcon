@@ -58,6 +58,12 @@ enum What {
         #[arg(long)]
         check: Option<String>,
     },
+    /// Have the witness accept this key, and no other.
+    Accept {
+        /// A file that holds the key, or `-` for standard input.
+        #[arg(long)]
+        key: PathBuf,
+    },
     /// Show which machines and points come from which.
     Map,
 }
@@ -109,6 +115,10 @@ async fn main() -> anyhow::Result<()> {
             rotate::Rotation::new(cluster().await?, args.agent, old, new, check)?
                 .run(&secret)
                 .await?;
+        }
+        What::Accept { key } => {
+            let sha256 = keys::read(&key)?.sha256();
+            scan::ask::<()>(&args.agent, &Ask::Accept { sha256 })?;
         }
         What::Map => print!("{}", Map::read(&cluster().await?).await?.tree()),
     }

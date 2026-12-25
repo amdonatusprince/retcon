@@ -6,6 +6,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+retcon-core.workspace = true
+anyhow.workspace = true
 
 [lints]
 workspace = true

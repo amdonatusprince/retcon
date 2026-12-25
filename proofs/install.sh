@@ -30,6 +30,7 @@ sed -i -E \
   -e "s/^ssh = .*/ssh = \"$USER@$addr\"/" \
   -e "s/^outside = .*/outside = \"$card\"/" \
   -e "/^#/! s/192\.0\.2\.10/$addr/g" cluster.toml
+if [ -n "${SERVICES:-}" ]; then "$SERVICES" "$addr" >> cluster.toml; fi
 "./$file" up cluster.toml
 
 curl -fsSL "$releases/install-vx.sh" | VIRTAX_VERSION=$version sh

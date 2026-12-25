@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Found, Secret};
 
+/// Hashes of the keys the witness accepts, a line each. The agent writes it.
+pub const ACCEPTED: &str = "/run/retcon/accepted";
 pub const SOCKET: &str = "/run/retcon/agent.sock";
 /// More than any question or answer: a peer that sends more is refused.
 pub const MOST: u64 = 16 << 20;
@@ -29,6 +31,8 @@ pub enum Ask {
         old: Secret,
         new: Secret,
     },
+    /// Have the witness accept this key, and no other.
+    Accept { sha256: String },
     /// The pool, and the worker's own files beside it.
     Trace { key: Secret },
 }

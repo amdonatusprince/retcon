@@ -3,7 +3,17 @@ import json, os, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "proofs"))
+import lab as proofs  # noqa: E402
 from lab import IMAGE, Lab, check, host, made, new_key, say, sha, vx  # noqa: E402,F401
+
+# The same program, but it can also use its key: /pay calls the witness with it.
+proofs.APP = proofs.APP.replace("import hashlib,", "import urllib.request, urllib.error, hashlib,").replace("        env = open", """        if self.path == "/pay":
+            call = urllib.request.Request("http://10.64.255.200/", headers={"Authorization": "Bearer " + key})
+            try: status, body = 200, urllib.request.urlopen(call, timeout=5).read()
+            except urllib.error.HTTPError as refused: status, body = refused.code, refused.read()
+            self.send_response(status); self.end_headers(); return self.wfile.write(body)
+        env = open""")
+PAY = "wget -qO- http://127.0.0.1:8080/pay"
 
 BIN = os.environ.get("RETCON_BIN", os.path.join(HERE, "..", "bin"))
 
@@ -53,3 +63,8 @@ def rotate(lab, *more, fails=False):
     print(done.stdout, done.stderr, flush=True)
     check("no key is ever printed", not any(key in done.stdout + done.stderr for key in (lab.old, lab.new)))
     return done
+
+
+def pays(machine):
+    """Whether the witness accepts the key the machine's program uses."""
+    return subprocess.run(["vx", "machine", "exec", machine, "--", *PAY.split()], capture_output=True).returncode == 0

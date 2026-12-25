@@ -982,6 +982,10 @@ version = "0.1.0"
 [[package]]
 name = "retcon-witness"
 version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "retcon-core",
+]
 
 [[package]]
 name = "ring"

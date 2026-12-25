@@ -16,7 +16,8 @@ pub fn serve(socket: &Path, pool: &Path) -> Result<()> {
     if let Some(directory) = socket.parent() {
         std::fs::DirBuilder::new()
             .recursive(true)
-            .mode(0o700)
+            // The witness, another user, reads one file in it.
+            .mode(0o711)
             .create(directory)?;
     }
     if UnixStream::connect(socket).is_ok() {
@@ -63,8 +64,17 @@ fn answer(ask: Ask, pool: &Path) -> Result<Value> {
         Ask::Rewrite { machine, old, new } => {
             serde_json::to_value(vmm::rewrite(&machine, &old, &new)?)?
         }
+        Ask::Accept { sha256 } => serde_json::to_value(accept(&sha256)?)?,
         Ask::Trace { key } => serde_json::to_value(pool::trace(pool, &key)?)?,
     })
+}
+
+/// Put in place at once, so that the witness never reads half of it.
+fn accept(sha256: &str) -> Result<()> {
+    let new = format!("{}.new", wire::ACCEPTED);
+    std::fs::write(&new, format!("{sha256}\n"))?;
+    std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o644))?;
+    std::fs::rename(&new, wire::ACCEPTED).context("telling the witness which key to accept")
 }
 
 fn hello(pool: &Path) -> Hello {

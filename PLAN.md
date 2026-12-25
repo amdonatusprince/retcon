@@ -16,7 +16,7 @@ shared storage, and this project is tested on single-server installs.
 - [x] `retcon scan`: show where the key is, and change nothing
 - [x] Put the new key in the secret store
 - [x] Repair running machines
-- [ ] Witness: a host service that accepts only the new key
+- [x] Witness: a host service that accepts only the new key
 - [ ] Repair points in forks with no internet access
 - [ ] Remove the old key from memory layers
 - [ ] Wipe the drive, then keep the repaired points

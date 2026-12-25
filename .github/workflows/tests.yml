@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [agent, rewrite, scan, running]
+        test: [agent, rewrite, scan, running, witness]
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     steps:
@@ -46,7 +46,7 @@ jobs:
           tar xf bin.tar
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
             /usr/share/swift /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/PyPy
-      - run: proofs/install.sh
+      - run: SERVICES=$PWD/deploy/images.sh proofs/install.sh
       - run: python3 tests/${{ matrix.test }}.py
       - name: What the programs said
         if: failure()
