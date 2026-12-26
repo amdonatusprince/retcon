@@ -238,14 +238,8 @@ impl Finder {
 
     /// Puts `new` in place of every copy in `data`, a machine's whole memory.
     pub fn rewrite(&self, data: &mut [u8], new: &Secret) -> Result<Rewritten, String> {
-        let (old, new) = (self.key.bytes(), new.bytes());
-        if old.len() != new.len() {
-            return Err(format!(
-                "the old key has {} bytes and the new one {}: they must be as long",
-                old.len(),
-                new.len()
-            ));
-        }
+        same_length(self.key.bytes(), new.bytes())?;
+        let (old, secret, new) = (self.key.bytes(), new, new.bytes());
         let mut done = Rewritten::default();
         let mut cuts: BTreeMap<(bool, usize), Vec<usize>> = BTreeMap::new();
         for part in self.parts(data) {
@@ -275,6 +269,15 @@ impl Finder {
             }
             done.changed.add(Form::Split, places.len() as u64);
         }
+        done.changed.all(&self.replace(data, secret)?);
+        Ok(done)
+    }
+
+    /// Puts `new` in place of every whole copy in `data`.
+    pub fn replace(&self, data: &mut [u8], new: &Secret) -> Result<Found, String> {
+        let (old, new) = (self.key.bytes(), new.bytes());
+        same_length(old, new)?;
+        let mut done = Found::default();
         let replacing: Vec<_> = self
             .patterns
             .iter()
@@ -298,7 +301,7 @@ impl Finder {
             if let (Some(shared), Some(byte)) = (to.after, data.get_mut(end)) {
                 shared.put(byte, to.alphabet);
             }
-            done.changed.add(hit.form, 1);
+            done.add(hit.form, 1);
         }
         Ok(done)
     }
@@ -314,6 +317,17 @@ impl Finder {
             .map(|page| page * PAGE + if at_start { 0 } else { PAGE - bytes.len() })
             .filter(|at| &data[*at..*at + bytes.len()] == bytes)
             .collect()
+    }
+}
+
+fn same_length(old: &[u8], new: &[u8]) -> Result<(), String> {
+    match old.len() == new.len() {
+        true => Ok(()),
+        false => Err(format!(
+            "the old key has {} bytes and the new one {}: they must be as long",
+            old.len(),
+            new.len()
+        )),
     }
 }
 

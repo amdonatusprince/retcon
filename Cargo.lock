@@ -978,6 +978,20 @@ dependencies = [
 [[package]]
 name = "retcon-guest"
 version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "libc",
+ "prost",
+ "protox",
+ "retcon-core",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
+]
 
 [[package]]
 name = "retcon-witness"

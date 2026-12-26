@@ -1,10 +1,11 @@
 //! Takes the old key out of everything, and puts the new one in its place.
 
 use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
 
 use anyhow::{Result, ensure};
 use retcon_core::Secret;
-use retcon_core::wire::{Ask, Hello};
+use retcon_core::wire::{Ask, GUEST, Hello, Traced};
 use virtax::{Client, PointState};
 
 use crate::scan::{ask, in_memory};
@@ -17,6 +18,9 @@ pub struct Rotation {
     pub new: Secret,
     /// A command that succeeds in a machine that works with the new key.
     pub check: Option<String>,
+    /// Whether machines here can be given the guest service.
+    pub has_guest: bool,
+    problems: Mutex<Vec<String>>,
 }
 
 impl Rotation {
@@ -39,10 +43,12 @@ impl Rotation {
             old,
             new,
             check,
+            has_guest: false,
+            problems: Mutex::default(),
         })
     }
 
-    pub async fn run(&self, secret: &str) -> Result<()> {
+    pub async fn run(&mut self, secret: &str) -> Result<()> {
         // Before anything changes: can the rest be done at all?
         let hello: Hello = ask(&self.agent, &Ask::Hello)?;
         ensure!(
@@ -50,6 +56,8 @@ impl Rotation {
             "the agent lacks {}",
             hello.lacks.join(", ")
         );
+        let services = self.client.guest_services().list().await?;
+        self.has_guest = services.iter().any(|service| service.name == GUEST);
         let secret = store::resolve(&self.client, secret).await?;
         println!(
             "rotating {} to {}",
@@ -65,7 +73,8 @@ impl Rotation {
                 sha256: self.new.sha256(),
             },
         )?;
-        let mut failed = self.running().await?;
+        let first = self.traced()?;
+        self.running(&first).await?;
         for point in self.client.points().list().await? {
             // Only what is whole in the pool can be started and be traced.
             if point.state == PointState::Keeping {
@@ -73,18 +82,16 @@ impl Rotation {
             }
         }
         let pool = self.traced()?;
-        let (repaired, more) = self.points(&pool).await?;
-        failed.extend(more);
-        let (mut woken, more) = self.sleeping(&pool).await?;
-        failed.extend(more);
-        failed.extend(self.layers().await?);
+        let repaired = self.points(&pool).await?;
+        let mut woken = self.sleeping(&pool).await?;
+        self.layers().await?;
         for machine in &mut woken {
             self.keep_clean(machine).await?;
         }
         for fork in &repaired {
             match self.replace(fork).await {
                 Ok(new) => println!("  point {}: replaced by {new}", fork.point.id),
-                Err(error) => failed.push(format!("point {}: {error:#}", fork.point.id)),
+                Err(error) => self.problem(format!("point {}: {error:#}", fork.point.id)),
             }
         }
         // The copies stay for now: what they have can be cleared at once.
@@ -98,30 +105,44 @@ impl Rotation {
         }
         let left = self.traced()?;
         if !left.is_clean() {
-            failed.push(format!(
+            self.problem(format!(
                 "{} copies are left on the drive: {}",
                 left.copies(),
                 why.join("; ")
             ));
         }
-        ensure!(failed.is_empty(), "not repaired: {}", failed.join("; "));
+        let problems =
+            std::mem::take(&mut *self.problems.lock().unwrap_or_else(PoisonError::into_inner));
+        ensure!(
+            problems.is_empty(),
+            "not all is repaired:\n  {}",
+            problems.join("\n  ")
+        );
         Ok(())
     }
 
-    /// Repairs every machine whose memory is in this worker's, and says which
-    /// could not be.
-    async fn running(&self) -> Result<Vec<String>> {
-        let mut failed = Vec::new();
+    /// Something that is left to the operator. The rotation goes on.
+    pub fn problem(&self, what: String) {
+        println!("  ! {what}");
+        self.problems
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(what);
+    }
+
+    /// Repairs every machine whose memory is in this worker's.
+    async fn running(&self, pool: &Traced) -> Result<()> {
+        // A key that is only in a file is in no memory: then all are asked.
+        let on_a_disk = pool.segments.iter().any(|segment| segment.kind.is_disk());
         for machine in self.client.machines().list().await? {
-            let id = machine.id.to_string();
-            if !in_memory(machine.phase) || self.seen(&id)?.seen.is_empty() {
+            let id = machine.id.as_str();
+            if !in_memory(machine.phase) || self.seen(id)?.seen.is_empty() && !on_a_disk {
                 continue;
             }
-            match self.repair(&machine).await {
-                Ok(done) => println!("  machine {id}: {} copies replaced", done.changed.total()),
-                Err(error) => failed.push(format!("machine {id}: {error:#}")),
+            if let Err(error) = self.repair_if_needed(&machine).await {
+                self.problem(format!("machine {id}: {error:#}"));
             }
         }
-        Ok(failed)
+        Ok(())
     }
 }

@@ -153,3 +153,64 @@ pub fn ask<T: DeserializeOwned>(socket: &Path, what: &Ask) -> Result<T, String> 
         Answer::Refused(why) => Err(why),
     }
 }
+
+/// The name the cluster's configuration must give the guest service.
+pub const GUEST: &str = "retcon-guest";
+/// Its operation: a `Files` as JSON, answered with a `Fixed`.
+pub const FIX: &str = "/retcon.guest.Files/Fix";
+
+/// Put `new` in place of `old` in every text file of the machine.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Files {
+    pub old: Secret,
+    pub new: Secret,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fixed {
+    pub changed: ByName<Found>,
+    /// Files that hold the key and were left alone, with why.
+    pub left: ByName<String>,
+    /// The moments Virtax told the service of since it started.
+    pub moments: Vec<String>,
+}
+
+/// A protobuf message of one field, `bytes json = 1`.
+pub fn pack(json: &[u8]) -> Vec<u8> {
+    let mut message = vec![0x0A];
+    let mut left = json.len();
+    while left >= 0x80 {
+        message.push(left as u8 | 0x80);
+        left >>= 7;
+    }
+    message.push(left as u8);
+    message.extend_from_slice(json);
+    message
+}
+
+pub fn unpack(message: &[u8]) -> Option<&[u8]> {
+    let mut len = 0;
+    let rest = message.strip_prefix(&[0x0A])?;
+    for (at, byte) in rest.iter().enumerate().take(5) {
+        len |= usize::from(byte & 0x7F) << (7 * at);
+        if byte & 0x80 == 0 {
+            return rest.get(at + 1..).filter(|json| json.len() == len);
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_is_read_as_it_was_packed() {
+        for len in [0, 1, 127, 128, 300, 70_000] {
+            let json = vec![b'x'; len];
+            assert_eq!(unpack(&pack(&json)), Some(&json[..]));
+        }
+        assert_eq!(pack(b"hello"), b"\x0a\x05hello");
+        assert_eq!(unpack(b"\x0a\x05hell"), None);
+    }
+}

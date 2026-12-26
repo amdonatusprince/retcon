@@ -1,0 +1,11 @@
+syntax = "proto3";
+
+package retcon.guest;
+
+service Files {
+  rpc Fix(Json) returns (Json);
+}
+
+message Json {
+  bytes json = 1;
+}

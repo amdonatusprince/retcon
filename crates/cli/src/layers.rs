@@ -35,9 +35,8 @@ fn dirty(scanned: &Scanned) -> BTreeSet<String> {
 }
 
 impl Rotation {
-    /// Cleans the layers of every machine here. Says what could not be.
-    pub async fn layers(&self) -> Result<Vec<String>> {
-        let mut failed = Vec::new();
+    /// Cleans the layers of every machine here.
+    pub async fn layers(&self) -> Result<()> {
         let mut tried = BTreeSet::new();
         loop {
             let mut machines: Vec<Machine> = self.client.machines().list().await?;
@@ -57,7 +56,7 @@ impl Rotation {
                 }
             }
             let Some((machine, layers)) = next else {
-                return Ok(failed);
+                return Ok(());
             };
             tried.insert(machine.id.clone());
             let mut sharing = Vec::new();
@@ -73,7 +72,7 @@ impl Rotation {
                     machine.id
                 ),
                 Err(error) => {
-                    failed.push(format!("the layers of machine {}: {error:#}", machine.id))
+                    self.problem(format!("the layers of machine {}: {error:#}", machine.id))
                 }
             }
         }

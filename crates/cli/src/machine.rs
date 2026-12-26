@@ -1,10 +1,12 @@
 //! What Retcon does to one machine.
 
+use std::fmt;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
+use retcon_core::Found;
 use retcon_core::find::Rewritten;
-use retcon_core::wire::{Ask, Scanned};
+use retcon_core::wire::{Ask, Fixed, Scanned};
 use tokio_stream::StreamExt;
 use virtax::{Arrival, Arriving, Ended, Exec, Machine, MachineHandle, Phase, Written};
 
@@ -51,6 +53,27 @@ pub async fn run(machine: &MachineHandle, command: &str) -> Result<String> {
         }
     }
     bail!("the machine did not say how it ended")
+}
+
+/// What was replaced in a machine.
+pub struct Repaired {
+    /// Copies in its memory.
+    pub memory: u64,
+    /// None if its files could not be looked at.
+    pub files: Option<Fixed>,
+}
+
+impl fmt::Display for Repaired {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} copies replaced in memory, ", self.memory)?;
+        match &self.files {
+            None => write!(f, "files not looked at"),
+            Some(files) => {
+                let copies: u64 = files.changed.values().map(Found::total).sum();
+                write!(f, "{copies} in {} files", files.changed.len())
+            }
+        }
+    }
 }
 
 impl Rotation {
@@ -114,9 +137,12 @@ impl Rotation {
         Ok(())
     }
 
-    /// Repairs a machine that runs or is paused.
-    pub async fn repair(&self, machine: &Machine) -> Result<Rewritten> {
-        let done = self.rewrite(machine).await?;
+    /// Repairs a machine that runs or is paused. The files come first: reading
+    /// them leaves the old key in the machine's memory.
+    pub async fn repair(&self, machine: &Machine) -> Result<Repaired> {
+        let files = self.files(machine).await?;
+        let memory = self.rewrite(machine).await?.changed.total();
+        let done = Repaired { memory, files };
         if machine.phase == Phase::Running {
             self.check(&self.client.machine(machine)).await?;
         }

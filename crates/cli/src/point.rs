@@ -121,8 +121,8 @@ impl Rotation {
     }
 
     /// Repairs every point that has the key, each in a machine that is kept for
-    /// now. Says which points could not be repaired, and leaves those alone.
-    pub async fn points(&self, pool: &Traced) -> Result<(Vec<Fork>, Vec<String>)> {
+    /// now. A point that could not be repaired is left alone.
+    pub async fn points(&self, pool: &Traced) -> Result<Vec<Fork>> {
         let map = Map::read(&self.client).await?;
         let ids: Vec<String> = map
             .points
@@ -130,7 +130,7 @@ impl Rotation {
             .map(|point| point.id.to_string())
             .collect();
         let suspects = suspects(&map, pool, &ids);
-        let (mut forks, mut failed) = (Vec::new(), Vec::new());
+        let mut forks = Vec::new();
         for point in map
             .points
             .iter()
@@ -142,10 +142,10 @@ impl Rotation {
                     forks.push(fork);
                 }
                 Ok(None) => println!("  point {}: does not have the key", point.id),
-                Err(error) => failed.push(format!("point {}: {error:#}", point.id)),
+                Err(error) => self.problem(format!("point {}: {error:#}", point.id)),
             }
         }
-        Ok((forks, failed))
+        Ok(forks)
     }
 
     async fn point(&self, point: &Point) -> Result<Option<Fork>> {
@@ -154,12 +154,7 @@ impl Rotation {
         }
         let fork = self.fork(point).await?;
         // Its layers too: what the machine no longer sees is still saved.
-        let had = self.seen(fork.machine.id.as_str());
-        let done = match had {
-            Ok(had) if had.is_clean() => Ok(false),
-            Ok(_) => self.repair(&fork.machine).await.map(|_| true),
-            Err(error) => Err(error),
-        };
+        let done = self.repair_if_needed(&fork.machine).await;
         if let Ok(true) = done {
             return Ok(Some(fork));
         }
@@ -167,5 +162,19 @@ impl Rotation {
             .await
             .context("removing the copy made for the repair")?;
         done.map(|_| None)
+    }
+
+    /// Whether the machine had the key, in its memory, its layers or its files.
+    pub async fn repair_if_needed(&self, machine: &Machine) -> Result<bool> {
+        let had = !self.seen(machine.id.as_str())?.is_clean();
+        let done = self.repair(machine).await?;
+        let files = done
+            .files
+            .as_ref()
+            .is_some_and(|files| !files.changed.is_empty() || !files.left.is_empty());
+        if had || files {
+            println!("  machine {}: {done}", machine.id);
+        }
+        Ok(had || files)
     }
 }

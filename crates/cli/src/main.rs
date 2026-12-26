@@ -1,5 +1,6 @@
 //! Retcon: takes a leaked key out of Virtax machines that already exist.
 
+mod files;
 mod keys;
 mod layers;
 mod machine;

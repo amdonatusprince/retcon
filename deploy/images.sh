@@ -10,7 +10,7 @@ docker inspect retcon-registry >/dev/null 2>&1 ||
   docker run -d --name retcon-registry --restart unless-stopped --network host registry:2 >&2
 timeout 60 sh -c 'until curl -sf http://localhost:5000/v2/ >/dev/null; do sleep 0.5; done'
 
-for service in witness; do
+for service in witness guest; do
   docker build -q -t "localhost:5000/retcon-$service" -f - bin >&2 <<FILE
 FROM scratch
 COPY retcon-$service /bin/retcon-$service
@@ -25,4 +25,10 @@ cat <<TOML
 name = "retcon-witness"
 at = "10.64.255.200"
 image = "$address:5000/retcon-witness:latest"
+
+[[cluster.guest_services]]
+name = "retcon-guest"
+image = "$address:5000/retcon-guest:latest"
+command = ["/bin/retcon-guest"]
+hooks = ["before-capture", "after-start-from-point", "after-wake"]
 TOML

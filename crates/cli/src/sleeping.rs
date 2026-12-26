@@ -20,9 +20,9 @@ pub struct Woken {
 
 impl Rotation {
     /// Wakes and repairs every sleeping machine that may have the key.
-    pub async fn sleeping(&self, pool: &Traced) -> Result<(Vec<Woken>, Vec<String>)> {
+    pub async fn sleeping(&self, pool: &Traced) -> Result<Vec<Woken>> {
         let map = Map::read(&self.client).await?;
-        let (mut woken, mut failed) = (Vec::new(), Vec::new());
+        let mut woken = Vec::new();
         let asleep = map
             .machines
             .iter()
@@ -42,10 +42,10 @@ impl Rotation {
                     "  machine {}: does not have the key, and sleeps on",
                     machine.id
                 ),
-                Err(error) => failed.push(format!("machine {}: {error:#}", machine.id)),
+                Err(error) => self.problem(format!("machine {}: {error:#}", machine.id)),
             }
         }
-        Ok((woken, failed))
+        Ok(woken)
     }
 
     /// Lets nothing out through a machine's nets.
@@ -74,10 +74,9 @@ impl Rotation {
     async fn wake_and_repair(&self, machine: &Machine) -> Result<Option<Woken>> {
         let handle = self.client.machine(machine);
         let awake = arrive("waking", handle.wake().wait()).await?;
-        if self.seen(machine.id.as_str())?.is_clean() {
+        if !self.repair_if_needed(&awake).await? {
             return Ok(None);
         }
-        self.repair(&awake).await?;
         arrive("pausing", handle.pause().wait()).await?;
         let kept = self.passing(&awake).await?.id;
         Ok(Some(Woken {
