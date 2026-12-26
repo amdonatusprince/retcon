@@ -8,6 +8,7 @@ mod point;
 mod rotate;
 mod scan;
 mod store;
+mod wipe;
 
 use std::path::PathBuf;
 

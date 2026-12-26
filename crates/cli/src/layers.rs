@@ -79,7 +79,7 @@ impl Rotation {
         }
     }
 
-    fn under(&self, machine: &Machine) -> Result<Vec<Vec<String>>> {
+    pub fn under(&self, machine: &Machine) -> Result<Vec<Vec<String>>> {
         ask(
             &self.agent,
             &Ask::Layers {

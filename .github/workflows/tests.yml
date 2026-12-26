@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [agent, rewrite, scan, running, witness, points]
+        test: [agent, rewrite, scan, running, witness, points, wipe]
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     steps:

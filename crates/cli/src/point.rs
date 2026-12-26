@@ -22,7 +22,7 @@ pub struct Fork {
 impl Rotation {
     /// Starts a machine from the point on networks of its own, with no way
     /// out: its programs must not send an email or take a payment twice.
-    async fn fork(&self, point: &Point) -> Result<Fork> {
+    pub async fn fork(&self, point: &Point) -> Result<Fork> {
         let id = point.id.as_str();
         let boot = point.disk("boot").context("the point has no boot disk")?;
         let boot = self

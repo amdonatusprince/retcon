@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use anyhow::{Result, ensure};
 use retcon_core::Secret;
-use retcon_core::wire::{Ask, Hello, Traced};
+use retcon_core::wire::{Ask, Hello};
 use virtax::{Client, PointState};
 
 use crate::scan::{ask, in_memory};
@@ -72,12 +72,7 @@ impl Rotation {
                 self.client.point(&point.id).ready().await?;
             }
         }
-        let pool: Traced = ask(
-            &self.agent,
-            &Ask::Trace {
-                key: self.old.clone(),
-            },
-        )?;
+        let pool = self.traced()?;
         let (repaired, more) = self.points(&pool).await?;
         failed.extend(more);
         failed.extend(self.layers().await?);
@@ -87,8 +82,17 @@ impl Rotation {
                 Err(error) => failed.push(format!("point {}: {error:#}", fork.point.id)),
             }
         }
+        // The copies stay for now: what they have can be cleared at once.
+        let (left, why) = self.wipe().await?;
         for fork in &repaired {
             self.discard(&fork.machine).await?;
+        }
+        if !left.is_clean() {
+            failed.push(format!(
+                "{} copies are left on the drive: {}",
+                left.copies(),
+                why.join("; ")
+            ));
         }
         ensure!(failed.is_empty(), "not repaired: {}", failed.join("; "));
         Ok(())
