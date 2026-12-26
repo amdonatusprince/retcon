@@ -124,7 +124,12 @@ impl Rotation {
     /// now. Says which points could not be repaired, and leaves those alone.
     pub async fn points(&self, pool: &Traced) -> Result<(Vec<Fork>, Vec<String>)> {
         let map = Map::read(&self.client).await?;
-        let suspects = suspects(&map, pool);
+        let ids: Vec<String> = map
+            .points
+            .iter()
+            .map(|point| point.id.to_string())
+            .collect();
+        let suspects = suspects(&map, pool, &ids);
         let (mut forks, mut failed) = (Vec::new(), Vec::new());
         for point in map
             .points

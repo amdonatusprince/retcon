@@ -23,7 +23,7 @@ shared storage, and this project is tested on single-server installs.
 
 ## 3. Full coverage
 
-- [ ] Repair sleeping machines
+- [x] Repair sleeping machines
 - [ ] Guest service: fix files, and say when a copy starts or wakes
 - [ ] Resume a rotation that was interrupted
 - [ ] `retcon rotate`: everything in one command, with a report as proof

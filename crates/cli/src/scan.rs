@@ -21,6 +21,8 @@ pub struct Findings {
     /// Points that come from a machine whose saved memory holds the key. Only
     /// a start from one tells for certain.
     pub points: Vec<String>,
+    /// Sleeping machines of which the same is true.
+    pub asleep: Vec<String>,
     /// Machines another worker has, which this agent cannot read.
     pub elsewhere: Vec<String>,
 }
@@ -45,10 +47,21 @@ pub fn ask<T: serde::de::DeserializeOwned>(agent: &Path, what: &Ask) -> Result<T
 pub async fn scan(client: &Client, agent: &Path, key: &Secret) -> Result<Findings> {
     let map = Map::read(client).await?;
     let pool: Traced = ask(agent, &Ask::Trace { key: key.clone() })?;
+    let points: Vec<String> = map
+        .points
+        .iter()
+        .map(|point| point.id.to_string())
+        .collect();
+    let asleep = map
+        .machines
+        .iter()
+        .filter(|machine| machine.phase == Phase::Hibernated);
+    let asleep: Vec<String> = asleep.map(|machine| machine.id.to_string()).collect();
     let mut findings = Findings {
         key: key.fingerprint(),
         machines: ByName::new(),
-        points: suspects(&map, &pool),
+        points: suspects(&map, &pool, &points),
+        asleep: suspects(&map, &pool, &asleep),
         pool,
         elsewhere: Vec::new(),
     };
@@ -75,10 +88,10 @@ pub async fn scan(client: &Client, agent: &Path, key: &Secret) -> Result<Finding
     Ok(findings)
 }
 
-/// The points that can hold the key: those of a family with it in a layer of
+/// Which points or sleeping machines can hold the key: those of a family with it in a layer of
 /// saved memory. Where the family's start is gone, or the key is on a disk,
 /// whose layers do not tell which copies share them, nothing rules a point out.
-pub fn suspects(map: &Map, pool: &Traced) -> Vec<String> {
+pub fn suspects(map: &Map, pool: &Traced, of: &[String]) -> Vec<String> {
     let on_a_disk = pool.segments.iter().any(|segment| segment.kind.is_disk());
     let holding: Vec<&str> = pool
         .segments
@@ -86,9 +99,7 @@ pub fn suspects(map: &Map, pool: &Traced) -> Vec<String> {
         .filter(|segment| matches!(segment.kind, Kind::Memory | Kind::State))
         .filter_map(|segment| segment.layer.split('.').next())
         .collect();
-    map.points
-        .iter()
-        .map(|point| point.id.to_string())
+    of.iter()
         .filter(|id| {
             let line = map.ancestry(id);
             let begins_here = line.last().is_some_and(|first| map.knows(first));
@@ -96,6 +107,7 @@ pub fn suspects(map: &Map, pool: &Traced) -> Vec<String> {
                 || line.iter().any(|each| holding.contains(&each.as_str()))
                 || !begins_here && !holding.is_empty()
         })
+        .cloned()
         .collect()
 }
 
@@ -128,7 +140,7 @@ impl fmt::Display for Findings {
                 )?,
             }
         }
-        for point in &self.points {
+        for point in self.points.iter().chain(&self.asleep) {
             writeln!(f, "  {point}: may hold it")?;
         }
         for segment in &self.pool.segments {

@@ -7,6 +7,7 @@ mod map;
 mod point;
 mod rotate;
 mod scan;
+mod sleeping;
 mod store;
 mod wipe;
 

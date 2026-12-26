@@ -1,0 +1,30 @@
+"""A machine that sleeps is woken for its repair, and sleeps again."""
+from retcon import *
+
+agent()
+lab = Lab()
+source = lab.source()
+point = lab.capture(source, "leaked")
+awake = lab.fork(point, "awake")
+was = lab.ask(source)
+phase = lambda m: json.loads(vx("machine", "get", m, "--json"))
+vx("machine", "hibernate", source, "--wait")
+found = json.loads(retcon("scan", "--key", key_file(lab.old), "--json", fails=True).stdout)
+check("a scan names the sleeping machine", found["asleep"] == [source], found["asleep"])
+shape = phase(source)
+
+done = rotate(lab, "--check", PAY)
+check("it was woken and repaired", f"machine {source}: woken and repaired" in done.stdout)
+now = phase(source)
+check("it sleeps again", "hibernated" in json.dumps(now).lower(), now)
+pool = "/var/lib/virtax/pool.img"
+check("no copy is left on the drive", not host("trace", pool, lab.old), host("trace", pool, lab.old))
+names = sorted(p["name"] for p in json.loads(vx("point", "list", "--json")))
+check("no point but the operator's is left", names == ["leaked"], names)
+vx("machine", "wake", source, "--wait")
+now = lab.ask(source)
+check("awake, it uses the new key and never restarted", lab.uses(now, lab.new) and now["nonce"] == was["nonce"])
+check("it was asked nothing more than its check", now["count"] - was["count"] <= 3, (was["count"], now["count"]))
+out = subprocess.run(["vx", "machine", "exec", source, "--", "wget", "-qO-", "-T", "10", "http://example.com"], capture_output=True)
+check("and it reaches the outside again", out.returncode == 0, out.stderr.decode())
+say("SLEEPING MACHINES ARE REPAIRED")

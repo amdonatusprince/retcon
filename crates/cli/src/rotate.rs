@@ -75,7 +75,12 @@ impl Rotation {
         let pool = self.traced()?;
         let (repaired, more) = self.points(&pool).await?;
         failed.extend(more);
+        let (mut woken, more) = self.sleeping(&pool).await?;
+        failed.extend(more);
         failed.extend(self.layers().await?);
+        for machine in &mut woken {
+            self.keep_clean(machine).await?;
+        }
         for fork in &repaired {
             match self.replace(fork).await {
                 Ok(new) => println!("  point {}: replaced by {new}", fork.point.id),
@@ -83,10 +88,15 @@ impl Rotation {
             }
         }
         // The copies stay for now: what they have can be cleared at once.
-        let (left, why) = self.wipe().await?;
+        let (_, why) = self.wipe().await?;
         for fork in &repaired {
             self.discard(&fork.machine).await?;
         }
+        for machine in &woken {
+            self.settle(machine).await?;
+            println!("  machine {}: sleeps again", machine.machine.id);
+        }
+        let left = self.traced()?;
         if !left.is_clean() {
             failed.push(format!(
                 "{} copies are left on the drive: {}",
