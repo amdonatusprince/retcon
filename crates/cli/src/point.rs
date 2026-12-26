@@ -1,9 +1,9 @@
 //! Repairs what is saved. Virtax never changes a point, so a machine is started
 //! from it, repaired, and later saved again in the point's place.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use retcon_core::wire::Traced;
-use virtax::{Block, Egress, Machine, Net, NetworkId, Point, PointState, RemoveDisks};
+use virtax::{Block, Egress, Machine, Net, NetworkId, Point, PointId, PointState, RemoveDisks};
 
 use crate::machine::arrive;
 use crate::map::Map;
@@ -69,6 +69,35 @@ impl Rotation {
             point: point.clone(),
             machine,
         })
+    }
+
+    /// Saves the repaired machine in the point's place. The old point goes only
+    /// once the new one is whole, so that its state is never in memory alone.
+    pub async fn replace(&self, fork: &Fork) -> Result<PointId> {
+        let seen = self.seen(fork.machine.id.as_str())?;
+        ensure!(
+            seen.is_clean(),
+            "its repaired copy still has the old key in {} layers",
+            seen.layers.len()
+        );
+        let handle = self.client.machine(&fork.machine);
+        arrive("pausing", handle.pause().wait()).await?;
+        // What a machine made from the new point may send out by default is
+        // what the old one let out. The copy itself is paused meanwhile.
+        for net in fork.point.shape.nets() {
+            handle.egress(&net.name, net.egress.clone()).await?;
+        }
+        let new = handle.capture().name(&fork.point.name).wait().await;
+        for net in fork.point.shape.nets() {
+            handle.egress(&net.name, Egress::Nothing).await?;
+        }
+        let new = new.context("saving the repaired copy")?;
+        self.client
+            .point(&fork.point.id)
+            .remove()
+            .await
+            .context("removing the old point")?;
+        Ok(new.id)
     }
 
     /// Removes a machine made for a repair, with all that was made for it.

@@ -228,6 +228,11 @@ impl Module {
     }
 }
 
+pub fn layers(machine: &str) -> Result<Vec<Vec<String>>> {
+    let regions = held::machine(machine)?.regions;
+    Ok(regions.into_iter().map(|region| region.under).collect())
+}
+
 pub fn scan(machine: &str, key: &Secret) -> Result<Scanned> {
     let (module, finder) = (Module::open()?, Finder::new(key));
     let mut scanned = Scanned::default();

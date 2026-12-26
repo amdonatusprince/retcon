@@ -80,10 +80,15 @@ impl Rotation {
         )?;
         let (repaired, more) = self.points(&pool).await?;
         failed.extend(more);
-        // Not saved yet: that comes once the drive is clean.
+        failed.extend(self.layers().await?);
+        for fork in &repaired {
+            match self.replace(fork).await {
+                Ok(new) => println!("  point {}: replaced by {new}", fork.point.id),
+                Err(error) => failed.push(format!("point {}: {error:#}", fork.point.id)),
+            }
+        }
         for fork in &repaired {
             self.discard(&fork.machine).await?;
-            println!("  point {}: not replaced yet", fork.point.id);
         }
         ensure!(failed.is_empty(), "not repaired: {}", failed.join("; "));
         Ok(())

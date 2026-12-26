@@ -18,7 +18,7 @@ shared storage, and this project is tested on single-server installs.
 - [x] Repair running machines
 - [x] Witness: a host service that accepts only the new key
 - [x] Repair points in forks with no internet access
-- [ ] Remove the old key from memory layers
+- [x] Remove the old key from memory layers
 - [ ] Wipe the drive, then keep the repaired points
 
 ## 3. Full coverage

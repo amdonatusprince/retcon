@@ -1,6 +1,7 @@
 //! Retcon's agent: runs as root on a Virtax worker, and reads and rewrites
 //! what only root can: the memory of machines and the pool.
 
+mod ends;
 mod held;
 mod memory;
 mod pool;

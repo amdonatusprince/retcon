@@ -62,6 +62,17 @@ fn find(path: &Path, finder: &Finder, mut found: impl FnMut(u64, retcon_core::Fo
     Ok(())
 }
 
+pub fn kind_of(byte: u8) -> Kind {
+    match byte {
+        1 => Kind::DiskLog,
+        2 => Kind::DiskMap,
+        3 => Kind::Memory,
+        4 => Kind::State,
+        5 => Kind::Checkpoint,
+        _ => Kind::None,
+    }
+}
+
 /// The layer a segment was last begun for, as its header says.
 fn owner(file: &File, segment: u64) -> Result<(Kind, String)> {
     let mut block = [0; BLOCK];
@@ -69,19 +80,24 @@ fn owner(file: &File, segment: u64) -> Result<(Kind, String)> {
     if &block[..4] != b"VXSG" {
         return Ok((Kind::None, String::new()));
     }
-    let kind = match block[6] {
-        1 => Kind::DiskLog,
-        2 => Kind::DiskMap,
-        3 => Kind::Memory,
-        4 => Kind::State,
-        5 => Kind::Checkpoint,
-        _ => Kind::None,
-    };
+    let kind = kind_of(block[6]);
     let len = usize::from(u16::from_le_bytes([block[40], block[41]])).min(BLOCK - 48);
     Ok((
         kind,
         String::from_utf8_lossy(&block[48..48 + len]).into_owned(),
     ))
+}
+
+/// The layers that have checkpoint segments, by how many.
+pub fn checkpoints(pool: &Path) -> Result<ByName<u64>> {
+    let file = File::open(pool)?;
+    let mut found = ByName::new();
+    for segment in 0..file.metadata()?.len() / SEGMENT {
+        if let (Kind::Checkpoint, layer) = owner(&file, segment)? {
+            *found.entry(layer).or_default() += 1;
+        }
+    }
+    Ok(found)
 }
 
 /// The machines that have a layer: under their memory, or begun for a disk of
@@ -91,7 +107,8 @@ fn having(machines: &Machines, kind: Kind, layer: &str) -> Vec<String> {
     let has = |machine: &held::Machine| {
         let mut under = machine.regions.iter().flat_map(|region| &region.under);
         under.any(|each| each == layer)
-            || kind.is_disk() && machine.volumes.iter().any(|each| each == disk)
+            || (kind.is_disk() || kind == Kind::Checkpoint)
+                && machine.volumes.iter().any(|each| each == disk)
     };
     machines
         .iter()

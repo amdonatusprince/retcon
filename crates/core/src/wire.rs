@@ -33,6 +33,13 @@ pub enum Ask {
     },
     /// Have the witness accept this key, and no other.
     Accept { sha256: String },
+    /// The layers under each piece of a machine's memory.
+    Layers { machine: String },
+    /// Zero what is past the end of a layer in the pool. Something must hold
+    /// the layer meanwhile.
+    ClearEnds { layer: String },
+    /// The disk layers that have checkpoint segments, and how many.
+    Checkpoints,
     /// The pool, and the worker's own files beside it.
     Trace { key: Secret },
 }
@@ -64,7 +71,7 @@ pub struct Segment {
     pub machines: Vec<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     DiskLog,

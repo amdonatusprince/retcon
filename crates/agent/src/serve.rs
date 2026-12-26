@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use retcon_core::wire::{self, Answer, Ask, Hello};
 use serde_json::Value;
 
-use crate::{memory, pool, vmm};
+use crate::{ends, memory, pool, vmm};
 
 /// What an agent needs on its worker.
 const NEEDS: [&str; 2] = [memory::CONTROL, pool::ROOT];
@@ -64,6 +64,9 @@ fn answer(ask: Ask, pool: &Path) -> Result<Value> {
         Ask::Rewrite { machine, old, new } => {
             serde_json::to_value(vmm::rewrite(&machine, &old, &new)?)?
         }
+        Ask::Layers { machine } => serde_json::to_value(memory::layers(&machine)?)?,
+        Ask::ClearEnds { layer } => serde_json::to_value(ends::clear(pool, &layer)?)?,
+        Ask::Checkpoints => serde_json::to_value(pool::checkpoints(pool)?)?,
         Ask::Accept { sha256 } => serde_json::to_value(accept(&sha256)?)?,
         Ask::Trace { key } => serde_json::to_value(pool::trace(pool, &key)?)?,
     })
