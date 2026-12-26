@@ -17,7 +17,7 @@ shared storage, and this project is tested on single-server installs.
 - [x] Put the new key in the secret store
 - [x] Repair running machines
 - [x] Witness: a host service that accepts only the new key
-- [ ] Repair points in forks with no internet access
+- [x] Repair points in forks with no internet access
 - [ ] Remove the old key from memory layers
 - [ ] Wipe the drive, then keep the repaired points
 

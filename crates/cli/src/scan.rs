@@ -76,8 +76,10 @@ pub async fn scan(client: &Client, agent: &Path, key: &Secret) -> Result<Finding
 }
 
 /// The points that can hold the key: those of a family with it in a layer of
-/// saved memory. Where the family's start is gone, nothing rules a point out.
+/// saved memory. Where the family's start is gone, or the key is on a disk,
+/// whose layers do not tell which copies share them, nothing rules a point out.
 pub fn suspects(map: &Map, pool: &Traced) -> Vec<String> {
+    let on_a_disk = pool.segments.iter().any(|segment| segment.kind.is_disk());
     let holding: Vec<&str> = pool
         .segments
         .iter()
@@ -90,7 +92,8 @@ pub fn suspects(map: &Map, pool: &Traced) -> Vec<String> {
         .filter(|id| {
             let line = map.ancestry(id);
             let begins_here = line.last().is_some_and(|first| map.knows(first));
-            line.iter().any(|each| holding.contains(&each.as_str()))
+            on_a_disk
+                || line.iter().any(|each| holding.contains(&each.as_str()))
                 || !begins_here && !holding.is_empty()
         })
         .collect()

@@ -3,6 +3,7 @@
 mod keys;
 mod machine;
 mod map;
+mod point;
 mod rotate;
 mod scan;
 mod store;

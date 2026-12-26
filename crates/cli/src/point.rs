@@ -1,0 +1,137 @@
+//! Repairs what is saved. Virtax never changes a point, so a machine is started
+//! from it, repaired, and later saved again in the point's place.
+
+use anyhow::{Context, Result, bail};
+use retcon_core::wire::Traced;
+use virtax::{Block, Egress, Machine, Net, NetworkId, Point, PointState, RemoveDisks};
+
+use crate::machine::arrive;
+use crate::map::Map;
+use crate::rotate::Rotation;
+use crate::scan::suspects;
+
+/// On all that Retcon makes for a rotation: the point it is for.
+pub const LABEL: &str = "retcon-point";
+
+/// A machine started from a point, which it will replace.
+pub struct Fork {
+    pub point: Point,
+    pub machine: Machine,
+}
+
+impl Rotation {
+    /// Starts a machine from the point on networks of its own, with no way
+    /// out: its programs must not send an email or take a payment twice.
+    async fn fork(&self, point: &Point) -> Result<Fork> {
+        let id = point.id.as_str();
+        let boot = point.disk("boot").context("the point has no boot disk")?;
+        let boot = self
+            .client
+            .disk(boot)
+            .copy()
+            .name(id)
+            .label(LABEL, id)
+            .wait()
+            .await?;
+        let mut create = self
+            .client
+            .machines()
+            .create_from_point(&point.id, &boot.id);
+        create = create.name(format!("repair of {id}")).label(LABEL, id);
+        for block in point.shape.blocks().filter(|block| !block.is_boot()) {
+            let disk = point
+                .disk(&block.name)
+                .with_context(|| format!("the point lacks its disk {}", block.name))?;
+            let copy = self
+                .client
+                .disk(disk)
+                .copy()
+                .name(id)
+                .label(LABEL, id)
+                .wait()
+                .await?;
+            let mut copied = Block::new(&block.name, &copy.id);
+            copied.mount_at.clone_from(&block.mount_at);
+            create = create.block(copied);
+        }
+        for net in point.shape.nets() {
+            let network = self
+                .client
+                .networks()
+                .create()
+                .name(format!("repair of {id}"))
+                .label(LABEL, id)
+                .await?;
+            create = create.net(Net::new(&net.name, &network.id).egress(Egress::Nothing));
+        }
+        let machine = arrive("starting a machine from it", create.wait()).await?;
+        Ok(Fork {
+            point: point.clone(),
+            machine,
+        })
+    }
+
+    /// Removes a machine made for a repair, with all that was made for it.
+    pub async fn discard(&self, machine: &Machine) -> Result<()> {
+        let label = machine.labels.get(LABEL);
+        if label.is_none() {
+            bail!("machine {} was not made by Retcon", machine.id);
+        }
+        let handle = self.client.machine(machine);
+        arrive("stopping the repaired copy", handle.stop().force().wait()).await?;
+        handle.remove().disks(RemoveDisks::All).await?;
+        let networks: Vec<NetworkId> = machine
+            .shape
+            .nets()
+            .map(|net| net.network.clone())
+            .collect();
+        for network in networks {
+            self.client.network(&network).remove().await?;
+        }
+        Ok(())
+    }
+
+    /// Repairs every point that has the key, each in a machine that is kept for
+    /// now. Says which points could not be repaired, and leaves those alone.
+    pub async fn points(&self, pool: &Traced) -> Result<(Vec<Fork>, Vec<String>)> {
+        let map = Map::read(&self.client).await?;
+        let suspects = suspects(&map, pool);
+        let (mut forks, mut failed) = (Vec::new(), Vec::new());
+        for point in map
+            .points
+            .iter()
+            .filter(|point| suspects.contains(&point.id.to_string()))
+        {
+            match self.point(point).await {
+                Ok(Some(fork)) => {
+                    println!("  point {}: repaired in {}", point.id, fork.machine.id);
+                    forks.push(fork);
+                }
+                Ok(None) => println!("  point {}: does not have the key", point.id),
+                Err(error) => failed.push(format!("point {}: {error:#}", point.id)),
+            }
+        }
+        Ok((forks, failed))
+    }
+
+    async fn point(&self, point: &Point) -> Result<Option<Fork>> {
+        if let PointState::Failed { why } = &point.state {
+            bail!("the cluster could not save it: {why}");
+        }
+        let fork = self.fork(point).await?;
+        // Its layers too: what the machine no longer sees is still saved.
+        let had = self.seen(fork.machine.id.as_str());
+        let done = match had {
+            Ok(had) if had.is_clean() => Ok(false),
+            Ok(_) => self.repair(&fork.machine).await.map(|_| true),
+            Err(error) => Err(error),
+        };
+        if let Ok(true) = done {
+            return Ok(Some(fork));
+        }
+        self.discard(&fork.machine)
+            .await
+            .context("removing the copy made for the repair")?;
+        done.map(|_| None)
+    }
+}

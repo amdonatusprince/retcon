@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use anyhow::{Result, ensure};
 use retcon_core::Secret;
-use retcon_core::wire::{Ask, Hello};
-use virtax::Client;
+use retcon_core::wire::{Ask, Hello, Traced};
+use virtax::{Client, PointState};
 
 use crate::scan::{ask, in_memory};
 use crate::store;
@@ -65,7 +65,26 @@ impl Rotation {
                 sha256: self.new.sha256(),
             },
         )?;
-        let failed = self.running().await?;
+        let mut failed = self.running().await?;
+        for point in self.client.points().list().await? {
+            // Only what is whole in the pool can be started and be traced.
+            if point.state == PointState::Keeping {
+                self.client.point(&point.id).ready().await?;
+            }
+        }
+        let pool: Traced = ask(
+            &self.agent,
+            &Ask::Trace {
+                key: self.old.clone(),
+            },
+        )?;
+        let (repaired, more) = self.points(&pool).await?;
+        failed.extend(more);
+        // Not saved yet: that comes once the drive is clean.
+        for fork in &repaired {
+            self.discard(&fork.machine).await?;
+            println!("  point {}: not replaced yet", fork.point.id);
+        }
         ensure!(failed.is_empty(), "not repaired: {}", failed.join("; "));
         Ok(())
     }

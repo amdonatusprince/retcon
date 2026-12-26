@@ -11,7 +11,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: never
 jobs:
-  build:
+  check:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -20,11 +20,18 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy -q --workspace --all-targets -- -D warnings
       - run: cargo test -q --workspace
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
       - name: Build the programs
         run: |
-          cargo build -q --release -p retcon
-          cargo build -q --release --target x86_64-unknown-linux-musl -p retcon-agent -p retcon-witness -p retcon-guest
-          mkdir bin; cp target/release/retcon target/x86_64-unknown-linux-musl/release/retcon-{agent,witness,guest} bin/
+          cargo build -q --release -p retcon &
+          CARGO_TARGET_DIR=target/static cargo build -q --release --target x86_64-unknown-linux-musl -p retcon-agent -p retcon-witness -p retcon-guest
+          wait $!
+          mkdir bin; cp target/release/retcon target/static/x86_64-unknown-linux-musl/release/retcon-{agent,witness,guest} bin/
           tar cf bin.tar bin
       - uses: actions/upload-artifact@v4
         with: { name: bin, path: bin.tar, retention-days: 3 }
@@ -34,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [agent, rewrite, scan, running, witness]
+        test: [agent, rewrite, scan, running, witness, points]
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     steps:
