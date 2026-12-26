@@ -13,6 +13,9 @@ use crate::scan::suspects;
 /// On all that Retcon makes for a rotation: the point it is for.
 pub const LABEL: &str = "retcon-point";
 
+/// On a point that took the place of another: which. It is in no way special.
+pub const REPLACES: &str = "retcon-replaces";
+
 /// A machine started from a point, which it will replace.
 pub struct Fork {
     pub point: Point,
@@ -87,7 +90,18 @@ impl Rotation {
         for net in fork.point.shape.nets() {
             handle.egress(&net.name, net.egress.clone()).await?;
         }
-        let new = handle.capture().name(&fork.point.name).wait().await;
+        // Exactly the old one's: else it would have those of the copy, and so
+        // would every machine made from it.
+        let labels = fork.point.labels.iter().filter(|(key, _)| *key != REPLACES);
+        let capture = handle
+            .capture()
+            .name(&fork.point.name)
+            .tags(fork.point.tags.clone());
+        let new = capture
+            .labels(labels)
+            .label(REPLACES, fork.point.id.as_str())
+            .wait()
+            .await;
         for net in fork.point.shape.nets() {
             handle.egress(&net.name, Egress::Nothing).await?;
         }

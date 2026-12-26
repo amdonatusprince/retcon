@@ -19,7 +19,7 @@ now = phase(source)
 check("it sleeps again", "hibernated" in json.dumps(now).lower(), now)
 pool = "/var/lib/virtax/pool.img"
 check("no copy is left on the drive", not host("trace", pool, lab.old), host("trace", pool, lab.old))
-names = sorted(p["name"] for p in json.loads(vx("point", "list", "--json")))
+names = sorted(p["name"] for p in listed("point"))
 check("no point but the operator's is left", names == ["leaked"], names)
 vx("machine", "wake", source, "--wait")
 now = lab.ask(source)

@@ -61,6 +61,7 @@ impl Rotation {
 
     async fn wake(&self, machine: &Machine) -> Result<Option<Woken>> {
         // Before it wakes: it must not work on until it is back in its sleep.
+        self.journal.remember(machine)?;
         self.shut(machine).await?;
         let done = self.wake_and_repair(machine).await;
         if !matches!(done, Ok(Some(_))) {
@@ -99,7 +100,7 @@ impl Rotation {
         for net in machine.shape.nets() {
             handle.egress(&net.name, net.egress.clone()).await?;
         }
-        Ok(())
+        self.journal.forget(machine.id.as_str())
     }
 
     /// Once its layers are clean: a point without the old key in place of the

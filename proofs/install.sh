@@ -32,6 +32,11 @@ sed -i -E \
   -e "/^#/! s/192\.0\.2\.10/$addr/g" cluster.toml
 if [ -n "${SERVICES:-}" ]; then "$SERVICES" "$addr" >> cluster.toml; fi
 "./$file" up cluster.toml
+# Docker lets nothing through a host it runs on; the installer says to do this.
+if sudo iptables -nL DOCKER-USER >/dev/null 2>&1; then
+  sudo iptables -I DOCKER-USER -s 10.64.0.0/10 -j ACCEPT
+  sudo iptables -I DOCKER-USER -d 10.64.0.0/10 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+fi
 
 curl -fsSL "$releases/install-vx.sh" | VIRTAX_VERSION=$version sh
 key=$(cat .virtax-state/api-key)

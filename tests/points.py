@@ -4,11 +4,13 @@ from retcon import *
 agent()
 lab = Lab()
 source = lab.source()
-clean = lab.capture(made("machine", "create", made("disk", "from-image", IMAGE, "--name", "other"), "--name", "other", "--memory", "256M", "--wait", "--", "sleep", "9999"), "other")
+disk = made("disk", "from-image", IMAGE, "--name", "other")
+vx("disk", "wait", disk)
+clean = lab.capture(made("machine", "create", disk, "--name", "other", "--memory", "256M", "--wait", "--", "sleep", "9999"), "other")
 points = [lab.capture(source, f"leaked-{n}") for n in range(2)]
 twin = lab.fork(points[0], "twin")
 was = {m: lab.ask(m)["nonce"] for m in (source, twin)}
-machines = lambda: {m["id"] for m in json.loads(vx("machine", "list", "--json"))}
+machines = lambda: {m["id"] for m in listed("machine")}
 before = machines()
 bad = rotate(lab, "--check", "false", fails=True)
 check("a point whose check fails is told of and kept", bad.returncode and all(p in bad.stderr for p in points), bad.stderr)
@@ -17,9 +19,9 @@ done = rotate(lab, "--check", PAY)
 check("both points were repaired in a copy", all(f"point {p}: repaired in" in done.stdout for p in points))
 check("the point of a machine without the key was not", f"point {clean}: repaired" not in done.stdout)
 check("nothing made for it is left", machines() == before, list(machines() - before))
-nets = [n["name"] for n in json.loads(vx("network", "list", "--json"))]
+nets = [n["name"] for n in listed("network")]
 check("nor a network", sorted(nets) == ["lab", "twin"], nets)
-now = json.loads(vx("point", "list", "--json"))
+now = listed("point")
 check("the old points are gone", not {p["id"] for p in now} & set(points))
 check("new ones have their names, and no other is left", sorted(p["name"] for p in now) == ["leaked-0", "leaked-1", "other"])
 for m in (source, twin):

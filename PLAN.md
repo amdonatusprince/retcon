@@ -25,7 +25,7 @@ shared storage, and this project is tested on single-server installs.
 
 - [x] Repair sleeping machines
 - [x] Guest service: fix files, and say when a copy starts or wakes
-- [ ] Resume a rotation that was interrupted
+- [x] Resume a rotation that was interrupted
 - [ ] `retcon rotate`: everything in one command, with a report as proof
 - [ ] `retcon guard`: flag new points that contain a revoked key
 

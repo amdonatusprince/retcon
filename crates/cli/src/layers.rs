@@ -96,7 +96,7 @@ impl Rotation {
                 "  machine {}: asleep for as long as {} is cleaned",
                 other.id, machine.id
             );
-            asleep.push(other);
+            asleep.push((other, self.journal.remember(other)?));
             if let Err(error) = arrive(
                 "hibernating",
                 self.client.machine(*other).hibernate().wait(),
@@ -111,7 +111,7 @@ impl Rotation {
             done = self.deepen(machine, !sharing.is_empty()).await;
         }
         // Whatever came of it, they wake.
-        for other in asleep {
+        for (other, noted) in asleep {
             let handle = self.client.machine(*other);
             if handle.get().await?.phase == Phase::Hibernated {
                 arrive("waking", handle.wake().wait())
@@ -120,6 +120,9 @@ impl Rotation {
                 if other.phase == Phase::Paused {
                     arrive("pausing", handle.pause().wait()).await?;
                 }
+            }
+            if noted {
+                self.journal.forget(other.id.as_str())?;
             }
         }
         done

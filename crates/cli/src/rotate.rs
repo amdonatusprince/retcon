@@ -8,6 +8,7 @@ use retcon_core::Secret;
 use retcon_core::wire::{Ask, GUEST, Hello, Traced};
 use virtax::{Client, PointState};
 
+use crate::journal::Journal;
 use crate::scan::{ask, in_memory};
 use crate::store;
 
@@ -20,6 +21,7 @@ pub struct Rotation {
     pub check: Option<String>,
     /// Whether machines here can be given the guest service.
     pub has_guest: bool,
+    pub journal: Journal,
     problems: Mutex<Vec<String>>,
 }
 
@@ -30,6 +32,7 @@ impl Rotation {
         old: Secret,
         new: Secret,
         check: Option<String>,
+        journal: Journal,
     ) -> Result<Self> {
         ensure!(old != new, "the old key and the new one are the same");
         let (was, is) = (old.bytes().len(), new.bytes().len());
@@ -44,6 +47,7 @@ impl Rotation {
             new,
             check,
             has_guest: false,
+            journal,
             problems: Mutex::default(),
         })
     }
@@ -56,6 +60,7 @@ impl Rotation {
             "the agent lacks {}",
             hello.lacks.join(", ")
         );
+        self.recover().await?;
         let services = self.client.guest_services().list().await?;
         self.has_guest = services.iter().any(|service| service.name == GUEST);
         let secret = store::resolve(&self.client, secret).await?;

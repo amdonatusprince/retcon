@@ -17,7 +17,7 @@ check("the text file has the new key, its mode is as before", sh(source, "cat /s
 check("the binary file was left alone", lab.old in sh(source, "tail -c +2 /srv/data.db"))
 check("the program never restarted", pays(source) and lab.ask(source)["nonce"] == was)
 check("the machine no longer has the service", "retcon" not in services(source), services(source))
-new = next(p["id"] for p in json.loads(vx("point", "list", "--json")) if p["name"] == "leaked")
+new = next(p["id"] for p in listed("point") if p["name"] == "leaked")
 check("the point was replaced", new != point)
 fork = lab.fork(new, "from-new")
 check("with a file that has the new key", sh(fork, "cat /srv/.env") == f"A=1\nAPI_KEY={lab.new}\n")

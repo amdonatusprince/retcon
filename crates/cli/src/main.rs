@@ -1,6 +1,7 @@
 //! Retcon: takes a leaked key out of Virtax machines that already exist.
 
 mod files;
+mod journal;
 mod keys;
 mod layers;
 mod machine;
@@ -62,6 +63,10 @@ enum What {
         /// succeed only if the machine works with the new key.
         #[arg(long)]
         check: Option<String>,
+        /// Where to note how machines were, to put them back if this is
+        /// interrupted. Run the same command again to go on.
+        #[arg(long, default_value = "/var/lib/retcon/journal.json")]
+        journal: PathBuf,
     },
     /// Have the witness accept this key, and no other.
     Accept {
@@ -115,11 +120,21 @@ async fn main() -> anyhow::Result<()> {
             old,
             new,
             check,
+            journal,
         } => {
             let (old, new) = (keys::read(&old)?, keys::read(&new)?);
-            rotate::Rotation::new(cluster().await?, args.agent, old, new, check)?
-                .run(&secret)
-                .await?;
+            let journal = journal::Journal::open(&journal)?;
+            let client = cluster().await?;
+            let mut rotation = rotate::Rotation::new(client, args.agent, old, new, check, journal)?;
+            let stopped = tokio::select! {
+                done = rotation.run(&secret) => { done?; false }
+                _ = tokio::signal::ctrl_c() => true,
+            };
+            if stopped {
+                println!("interrupted: putting everything back");
+                rotation.recover().await?;
+                anyhow::bail!("the rotation is not done: run the same command again to go on");
+            }
         }
         What::Accept { key } => {
             let sha256 = keys::read(&key)?.sha256();

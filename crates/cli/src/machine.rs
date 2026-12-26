@@ -92,6 +92,7 @@ impl Rotation {
     pub async fn rewrite(&self, machine: &Machine) -> Result<Rewritten> {
         let (id, handle) = (machine.id.to_string(), self.client.machine(machine));
         let runs = machine.phase == Phase::Running;
+        let noted = runs && self.journal.remember(machine)?;
         if runs {
             arrive("pausing", handle.pause().wait()).await?;
         }
@@ -105,6 +106,9 @@ impl Rotation {
         // Whatever came of it, the machine goes on.
         if runs {
             arrive("resuming", handle.resume().wait()).await?;
+        }
+        if noted {
+            self.journal.forget(&id)?;
         }
         let (done, after) = done?;
         ensure!(

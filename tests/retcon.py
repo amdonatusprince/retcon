@@ -54,6 +54,11 @@ def ask(**what):
     return answer["done"]
 
 
+def listed(what):
+    """All machines, points or networks there are."""
+    return json.loads(vx(what, "list", "--json"))[what + "s"]
+
+
 def coded(key):
     return key.encode().hex()
 
