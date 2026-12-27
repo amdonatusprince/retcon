@@ -20,6 +20,8 @@ pub struct Rotation {
     pub new: Secret,
     /// A command that succeeds in a machine that works with the new key.
     pub check: Option<String>,
+    /// A command that makes a request to a machine's host.
+    pub knock: Option<String>,
     /// Whether machines here can be given the guest service.
     pub has_guest: bool,
     pub journal: Journal,
@@ -48,6 +50,7 @@ impl Rotation {
             old,
             new,
             check,
+            knock: None,
             has_guest: false,
             journal,
             report: Mutex::new(report),
@@ -123,6 +126,25 @@ impl Rotation {
         for machine in &woken {
             self.settle(machine).await?;
             println!("  machine {}: sleeps again", machine.machine.id);
+        }
+        if let Some(command) = &self.knock {
+            self.step("requests to those that sleep");
+            for woken in &woken {
+                let id = &woken.machine.id;
+                match self.knock(&woken.machine, command).await {
+                    Ok(Some(took)) => {
+                        println!(
+                            "  machine {id}: woken by a request, which was answered in {:.1} s",
+                            took.as_secs_f64()
+                        );
+                        self.report()
+                            .woken
+                            .insert(id.to_string(), took.as_secs_f64());
+                    }
+                    Ok(None) => println!("  machine {id}: no host wakes it"),
+                    Err(error) => self.problem(format!("machine {id}: {error:#}")),
+                }
+            }
         }
         ask::<()>(
             &self.agent,

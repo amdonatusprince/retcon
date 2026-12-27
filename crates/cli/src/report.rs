@@ -24,6 +24,8 @@ pub struct Report {
     pub points: ByName<String>,
     /// Whether the operator gave a command that proves the new key.
     pub checked: bool,
+    /// Machines a request from outside woke, and the seconds until its answer.
+    pub woken: ByName<f64>,
     /// Copies on the drive before anything was done.
     pub on_the_drive: u64,
     /// The scan at the end, of all machines and the drive.
@@ -57,6 +59,7 @@ impl Report {
             machines: ByName::new(),
             points: ByName::new(),
             checked,
+            woken: ByName::new(),
             on_the_drive: 0,
             after: None,
             problems: Vec::new(),
@@ -100,6 +103,12 @@ impl fmt::Display for Report {
                 "copies on the drive: {} before, {} now",
                 self.on_the_drive,
                 after.pool.copies()
+            )?;
+        }
+        for (machine, seconds) in &self.woken {
+            writeln!(
+                f,
+                "{machine}: woken by a request, which was answered in {seconds:.1} s"
             )?;
         }
         if !self.checked {

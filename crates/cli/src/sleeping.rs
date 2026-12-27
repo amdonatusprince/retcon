@@ -87,7 +87,7 @@ impl Rotation {
     }
 
     /// Hibernates it, and only then lets it out again as before.
-    async fn back_to_sleep(&self, machine: &Machine) -> Result<()> {
+    pub async fn back_to_sleep(&self, machine: &Machine) -> Result<()> {
         let handle = self.client.machine(machine);
         let phase = handle.get().await?.phase;
         if phase != Phase::Hibernated {

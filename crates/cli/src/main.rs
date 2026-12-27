@@ -4,6 +4,7 @@ mod files;
 mod guard;
 mod journal;
 mod keys;
+mod knock;
 mod layers;
 mod machine;
 mod map;
@@ -65,6 +66,11 @@ enum What {
         /// succeed only if the machine works with the new key.
         #[arg(long)]
         check: Option<String>,
+        /// A command run here for each machine that sleeps, once it is repaired:
+        /// a request to the host that wakes it, by its name in $HOST. The
+        /// ingress node's address is in $ADDRESS. It must succeed.
+        #[arg(long)]
+        knock: Option<String>,
         /// Where to note how machines were, to put them back if this is
         /// interrupted. Run the same command again to go on.
         #[arg(long, default_value = "/var/lib/retcon/journal.json")]
@@ -135,6 +141,7 @@ async fn main() -> anyhow::Result<()> {
             old,
             new,
             check,
+            knock,
             journal,
             report,
         } => {
@@ -142,6 +149,7 @@ async fn main() -> anyhow::Result<()> {
             let journal = journal::Journal::open(&journal)?;
             let client = cluster().await?;
             let mut rotation = rotate::Rotation::new(client, args.agent, old, new, check, journal)?;
+            rotation.knock = knock;
             let done = tokio::select! {
                 done = rotation.run(&secret) => done,
                 _ = tokio::signal::ctrl_c() => Err(anyhow::anyhow!("interrupted")),
