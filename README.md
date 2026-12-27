@@ -1,10 +1,8 @@
 # Retcon
 
-**Rotate a leaked secret inside machines that already exist: running, sleeping, or saved in a snapshot.**
+### Snapshots remember leaked keys. Retcon makes them forget.
 
-Retcon is built on [Virtax](https://github.com/boxd-sh/virtax) for the Virtax Holiday Hackathon.
-
-> **Status: design.** Nothing here is built yet. Steps that still need proof are marked **unproven** and listed under [What we must prove first](#what-we-must-prove-first).
+Retcon swaps a leaked secret for a new one inside running machines, sleeping machines and old snapshots, without losing their state. Built on [Virtax](https://github.com/boxd-sh/virtax).
 
 ## The problem
 
@@ -184,6 +182,10 @@ flowchart LR
 | EFI machines | Repair memory with nothing installed inside |
 | Monitoring | Report scans, repairs and failures |
 | Rust SDK and Control API | Run the whole process |
+
+## Status
+
+Retcon is at the design stage, and nothing is built yet. Steps marked **unproven** below still need a working test.
 
 ## What we must prove first
 
