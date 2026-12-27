@@ -158,7 +158,7 @@ impl Rotation {
             .iter()
             .map(|point| point.id.to_string())
             .collect();
-        let suspects = suspects(&map, pool, &ids);
+        let suspects = suspects(pool, &ids);
         let mut forks = Vec::new();
         for point in map
             .points

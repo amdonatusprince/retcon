@@ -18,8 +18,8 @@ pub struct Findings {
     /// The memory of each machine that is in this worker's memory.
     pub machines: ByName<Scanned>,
     pub pool: Traced,
-    /// Points that come from a machine whose saved memory holds the key. Only
-    /// a start from one tells for certain.
+    /// Points that may hold the key, as something saved does. Only a start from
+    /// one tells for certain.
     pub points: Vec<String>,
     /// Sleeping machines of which the same is true.
     pub asleep: Vec<String>,
@@ -60,8 +60,8 @@ pub async fn scan(client: &Client, agent: &Path, key: &Secret) -> Result<Finding
     let mut findings = Findings {
         key: key.fingerprint(),
         machines: ByName::new(),
-        points: suspects(&map, &pool, &points),
-        asleep: suspects(&map, &pool, &asleep),
+        points: suspects(&pool, &points),
+        asleep: suspects(&pool, &asleep),
         pool,
         elsewhere: Vec::new(),
     };
@@ -88,27 +88,15 @@ pub async fn scan(client: &Client, agent: &Path, key: &Secret) -> Result<Finding
     Ok(findings)
 }
 
-/// Which points or sleeping machines can hold the key: those of a family with it in a layer of
-/// saved memory. Where the family's start is gone, or the key is on a disk,
-/// whose layers do not tell which copies share them, nothing rules a point out.
-pub fn suspects(map: &Map, pool: &Traced, of: &[String]) -> Vec<String> {
-    let on_a_disk = pool.segments.iter().any(|segment| segment.kind.is_disk());
-    let holding: Vec<&str> = pool
-        .segments
-        .iter()
-        .filter(|segment| matches!(segment.kind, Kind::Memory | Kind::State))
-        .filter_map(|segment| segment.layer.split('.').next())
-        .collect();
-    of.iter()
-        .filter(|id| {
-            let line = map.ancestry(id);
-            let begins_here = line.last().is_some_and(|first| map.knows(first));
-            on_a_disk
-                || line.iter().any(|each| holding.contains(&each.as_str()))
-                || !begins_here && !holding.is_empty()
-        })
-        .cloned()
-        .collect()
+/// Which points or sleeping machines can hold the key: all of them, if a layer
+/// has it. What a machine was started from is not told once it runs, so nothing
+/// rules out that a point has a layer of another machine's.
+pub fn suspects(pool: &Traced, of: &[String]) -> Vec<String> {
+    let mut layers = pool.segments.iter().map(|segment| segment.kind);
+    match layers.any(|kind| kind.is_disk() || matches!(kind, Kind::Memory | Kind::State)) {
+        true => of.to_vec(),
+        false => Vec::new(),
+    }
 }
 
 impl fmt::Display for Findings {

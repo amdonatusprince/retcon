@@ -31,7 +31,7 @@ impl Rotation {
             .clone()
             .map(|machine| machine.id.to_string())
             .collect();
-        let suspects = suspects(&map, pool, &ids);
+        let suspects = suspects(pool, &ids);
         for machine in asleep.filter(|machine| suspects.contains(&machine.id.to_string())) {
             match self.wake(machine).await {
                 Ok(Some(one)) => {

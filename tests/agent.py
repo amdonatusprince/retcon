@@ -18,5 +18,7 @@ check("a key that is nowhere is not found", not ask(ask="scan", machine=fork, ke
 theirs, ours = host("trace", "/var/lib/virtax/pool.img", lab.old), ask(ask="trace", key=coded(lab.old))
 say("proofs", theirs), say("agent", ours)
 check("the same segments of the pool", {s["segment"] for s in theirs} <= {s["number"] for s in ours["segments"]})
-check("the map shows the fork under its point", retcon("map").stdout.index(point) < retcon("map").stdout.index(fork))
+tree = retcon("map").stdout.splitlines()
+[at] = [n for n, line in enumerate(tree) if fork in line]
+check("the map shows what the fork comes from", tree[at].startswith("  ") and any(source in line for line in tree[:at]), tree)
 say("THE AGENT READS WHAT IS THERE")

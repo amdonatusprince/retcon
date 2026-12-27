@@ -114,6 +114,11 @@ impl fmt::Display for Report {
                 "{machine}: woken by a request, which was answered in {seconds:.1} s"
             )?;
         }
+        for (machine, done) in &self.machines {
+            if done.files.is_none() || self.checked && !done.checked {
+                writeln!(f, "{machine}: {done}")?;
+            }
+        }
         if !self.checked {
             writeln!(
                 f,

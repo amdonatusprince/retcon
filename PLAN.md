@@ -34,7 +34,7 @@ shared storage, and this project is tested on single-server installs.
 - [x] Wake a repaired machine with a real request
 - [x] Labels for what was repaired, and pins for fast starts
 - [x] Metrics and a Grafana dashboard
-- [ ] EFI machines, with nothing installed inside
+- [x] EFI machines, with nothing installed inside
 
 ## 5. Hardening
 

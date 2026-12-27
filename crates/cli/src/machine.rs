@@ -9,7 +9,7 @@ use retcon_core::find::Rewritten;
 use retcon_core::wire::{Ask, Fixed, Scanned};
 use serde::Serialize;
 use tokio_stream::StreamExt;
-use virtax::{Arrival, Arriving, Ended, Exec, Machine, MachineHandle, Phase, Written};
+use virtax::{Arrival, Arriving, Ended, Exec, Kind, Machine, MachineHandle, Phase, Written};
 
 use crate::rotate::Rotation;
 use crate::scan::ask;
@@ -63,17 +63,23 @@ pub struct Repaired {
     pub memory: u64,
     /// None if its files could not be looked at.
     pub files: Option<Fixed>,
+    /// Whether the operator's check succeeded in it.
+    pub checked: bool,
 }
 
 impl fmt::Display for Repaired {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{} copies replaced in memory, ", self.memory)?;
         match &self.files {
-            None => write!(f, "files not looked at"),
+            None => write!(f, "files not looked at")?,
             Some(files) => {
                 let copies: u64 = files.changed.values().map(Found::total).sum();
-                write!(f, "{copies} in {} files", files.changed.len())
+                write!(f, "{copies} in {} files", files.changed.len())?;
             }
+        }
+        match self.checked {
+            true => write!(f, ", checked"),
+            false => write!(f, ", not checked"),
         }
     }
 }
@@ -148,10 +154,17 @@ impl Rotation {
     pub async fn repair(&self, machine: &Machine) -> Result<Repaired> {
         let files = self.files(machine).await?;
         let memory = self.rewrite(machine).await?.changed.total();
-        let done = Repaired { memory, files };
-        if machine.phase == Phase::Running {
+        // In a machine with a system of its own no command can be run.
+        let checked = self.check.is_some()
+            && machine.phase == Phase::Running
+            && machine.shape.kind == Kind::Oci;
+        if checked {
             self.check(&self.client.machine(machine)).await?;
         }
-        Ok(done)
+        Ok(Repaired {
+            memory,
+            files,
+            checked,
+        })
     }
 }

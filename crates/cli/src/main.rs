@@ -198,7 +198,16 @@ async fn main() -> anyhow::Result<()> {
             let sha256 = keys::read(&key)?.sha256();
             scan::ask::<()>(&args.agent, &Ask::Accept { sha256 })?;
         }
-        What::Map => print!("{}", Map::read(&cluster().await?).await?.tree()),
+        What::Map => {
+            let mut map = Map::read(&cluster().await?).await?;
+            // Without the agent, or for a machine that is elsewhere, there is
+            // less to tell.
+            map.by_layers(|id| {
+                let machine = id.to_owned();
+                scan::ask(&args.agent, &Ask::Layers { machine }).unwrap_or_default()
+            });
+            print!("{}", map.tree());
+        }
     }
     Ok(())
 }

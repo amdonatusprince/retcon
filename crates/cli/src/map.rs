@@ -53,7 +53,12 @@ impl Map {
             family.add(
                 machine.id.as_str(),
                 text,
-                machine.from.as_ref().map(|id| id.as_str()),
+                // A machine that slept goes on from a state of its own.
+                machine
+                    .from
+                    .as_ref()
+                    .map(|id| id.as_str())
+                    .filter(|from| !from.starts_with(machine.id.as_str())),
             );
         }
         for point in &points {
@@ -72,15 +77,22 @@ impl Map {
         })
     }
 
-    /// `id` and all it comes from, as far as that still exists. The last is
-    /// the oldest, and may be gone already.
-    pub fn ancestry(&self, id: &str) -> Vec<String> {
-        self.family.ancestry(id)
-    }
-
-    /// Whether `id` still exists.
-    pub fn knows(&self, id: &str) -> bool {
-        self.family.0.contains_key(id)
+    /// Finds what running machines come from by the layers under their memory,
+    /// which bear the name of the machine that began them. Virtax itself tells
+    /// it only until a machine has started.
+    pub fn by_layers(&mut self, layers: impl Fn(&str) -> Vec<Vec<String>>) {
+        for (id, node) in &mut self.family.0 {
+            if node.from.is_none() && id.starts_with("mch_") {
+                let under = layers(id);
+                let owners = under
+                    .iter()
+                    .flatten()
+                    .filter_map(|name| name.split('.').next());
+                node.from = owners
+                    .map(str::to_owned)
+                    .find(|owner| owner != id && owner.starts_with("mch_"));
+            }
+        }
     }
 
     pub fn tree(&self) -> String {
@@ -97,21 +109,6 @@ impl Family {
                 from: from.map(Into::into),
             },
         );
-    }
-
-    fn ancestry(&self, id: &str) -> Vec<String> {
-        let mut line = vec![id.to_owned()];
-        while let Some(from) = line
-            .last()
-            .and_then(|id| self.0.get(id))
-            .and_then(|node| node.from.clone())
-        {
-            if line.contains(&from) {
-                break;
-            }
-            line.push(from);
-        }
-        line
     }
 
     fn tree(&self) -> String {
@@ -171,15 +168,6 @@ mod tests {
             family.add(id, id.into(), from);
         }
         family
-    }
-
-    #[test]
-    fn a_fork_of_a_fork_is_followed_to_the_first_machine() {
-        assert_eq!(
-            family().ancestry("pnt_2"),
-            ["pnt_2", "mch_2", "pnt_1", "mch_1"]
-        );
-        assert_eq!(family().ancestry("pnt_3"), ["pnt_3", "mch_gone"]);
     }
 
     #[test]
