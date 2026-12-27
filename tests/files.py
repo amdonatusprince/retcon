@@ -12,7 +12,7 @@ point = lab.capture(source, "leaked")
 was = lab.ask(source)["nonce"]
 
 done = rotate(lab, "--check", PAY, fails=True)
-check("the binary file is told of", "/srv/data.db" in done.stderr, done.stderr)
+check("the binary file is told of", "/srv/data.db" in done.stdout, done.stdout)
 check("the text file has the new key, its mode is as before", sh(source, "cat /srv/.env; stat -c %a /srv/.env") == f"A=1\nAPI_KEY={lab.new}\n600\n")
 check("the binary file was left alone", lab.old in sh(source, "tail -c +2 /srv/data.db"))
 check("the program never restarted", pays(source) and lab.ask(source)["nonce"] == was)

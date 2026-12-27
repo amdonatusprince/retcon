@@ -7,6 +7,7 @@ use anyhow::{Context, Result, bail, ensure};
 use retcon_core::Found;
 use retcon_core::find::Rewritten;
 use retcon_core::wire::{Ask, Fixed, Scanned};
+use serde::Serialize;
 use tokio_stream::StreamExt;
 use virtax::{Arrival, Arriving, Ended, Exec, Machine, MachineHandle, Phase, Written};
 
@@ -56,6 +57,7 @@ pub async fn run(machine: &MachineHandle, command: &str) -> Result<String> {
 }
 
 /// What was replaced in a machine.
+#[derive(Serialize)]
 pub struct Repaired {
     /// Copies in its memory.
     pub memory: u64,

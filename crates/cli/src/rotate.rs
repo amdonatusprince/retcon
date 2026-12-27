@@ -1,7 +1,7 @@
 //! Takes the old key out of everything, and puts the new one in its place.
 
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Result, ensure};
 use retcon_core::Secret;
@@ -9,7 +9,8 @@ use retcon_core::wire::{Ask, GUEST, Hello, Traced};
 use virtax::{Client, PointState};
 
 use crate::journal::Journal;
-use crate::scan::{ask, in_memory};
+use crate::report::Report;
+use crate::scan::{ask, in_memory, scan};
 use crate::store;
 
 pub struct Rotation {
@@ -22,7 +23,7 @@ pub struct Rotation {
     /// Whether machines here can be given the guest service.
     pub has_guest: bool,
     pub journal: Journal,
-    problems: Mutex<Vec<String>>,
+    report: Mutex<Report>,
 }
 
 impl Rotation {
@@ -40,6 +41,7 @@ impl Rotation {
             was == is,
             "the old key has {was} bytes and the new one {is}: they must be as long"
         );
+        let report = Report::new(old.fingerprint(), new.fingerprint(), check.is_some());
         Ok(Self {
             client,
             agent,
@@ -48,7 +50,7 @@ impl Rotation {
             check,
             has_guest: false,
             journal,
-            problems: Mutex::default(),
+            report: Mutex::new(report),
         })
     }
 
@@ -69,6 +71,8 @@ impl Rotation {
             self.old.fingerprint(),
             self.new.fingerprint()
         );
+        self.report().secret = secret.to_string();
+        self.step("the secret store");
         store::set(&self.client, &secret, &self.new).await?;
         println!("  {secret} holds the new key");
         // From here on the old key is refused, as if its issuer had revoked it.
@@ -78,7 +82,9 @@ impl Rotation {
                 sha256: self.new.sha256(),
             },
         )?;
+        self.step("running machines");
         let first = self.traced()?;
+        self.report().on_the_drive = first.copies();
         self.running(&first).await?;
         for point in self.client.points().list().await? {
             // Only what is whole in the pool can be started and be traced.
@@ -86,20 +92,30 @@ impl Rotation {
                 self.client.point(&point.id).ready().await?;
             }
         }
+        self.step("points");
         let pool = self.traced()?;
         let repaired = self.points(&pool).await?;
+        self.step("sleeping machines");
         let mut woken = self.sleeping(&pool).await?;
+        self.step("layers under the machines");
         self.layers().await?;
         for machine in &mut woken {
             self.keep_clean(machine).await?;
         }
+        self.step("new points in place of the old");
         for fork in &repaired {
             match self.replace(fork).await {
-                Ok(new) => println!("  point {}: replaced by {new}", fork.point.id),
+                Ok(new) => {
+                    println!("  point {}: replaced by {new}", fork.point.id);
+                    self.report()
+                        .points
+                        .insert(fork.point.id.to_string(), new.to_string());
+                }
                 Err(error) => self.problem(format!("point {}: {error:#}", fork.point.id)),
             }
         }
         // The copies stay for now: what they have can be cleared at once.
+        self.step("the drive");
         let (_, why) = self.wipe().await?;
         for fork in &repaired {
             self.discard(&fork.machine).await?;
@@ -108,31 +124,40 @@ impl Rotation {
             self.settle(machine).await?;
             println!("  machine {}: sleeps again", machine.machine.id);
         }
-        let left = self.traced()?;
-        if !left.is_clean() {
-            self.problem(format!(
-                "{} copies are left on the drive: {}",
-                left.copies(),
-                why.join("; ")
-            ));
+        self.step("the scan after it");
+        let after = scan(&self.client, &self.agent, &self.old).await?;
+        if !after.pool.is_clean() {
+            let copies = after.pool.copies();
+            let disks = after
+                .pool
+                .segments
+                .iter()
+                .all(|segment| segment.kind.is_disk());
+            let mut what = format!("{copies} copies are left on the drive");
+            if disks && after.pool.beside.is_empty() {
+                what += ", in old blocks of disks: a file had the key, and Virtax keeps what a disk's block was before. No machine reads them, and they go with the disk";
+            }
+            self.problem(format!("{what} ({})", why.join("; ")));
         }
-        let problems =
-            std::mem::take(&mut *self.problems.lock().unwrap_or_else(PoisonError::into_inner));
-        ensure!(
-            problems.is_empty(),
-            "not all is repaired:\n  {}",
-            problems.join("\n  ")
-        );
+        let mut report = self.report();
+        report.after = Some(after);
+        report.end();
         Ok(())
     }
 
     /// Something that is left to the operator. The rotation goes on.
     pub fn problem(&self, what: String) {
         println!("  ! {what}");
-        self.problems
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(what);
+        self.report().problems.push(what);
+    }
+
+    pub fn report(&self) -> MutexGuard<'_, Report> {
+        self.report.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn step(&self, name: &'static str) {
+        println!("{name}");
+        self.report().step(name);
     }
 
     /// Repairs every machine whose memory is in this worker's.

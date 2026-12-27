@@ -13,7 +13,7 @@ was = {m: lab.ask(m)["nonce"] for m in (source, twin)}
 machines = lambda: {m["id"] for m in listed("machine")}
 before = machines()
 bad = rotate(lab, "--check", "false", fails=True)
-check("a point whose check fails is told of and kept", bad.returncode and all(p in bad.stderr for p in points), bad.stderr)
+check("a point whose check fails is told of and kept", bad.returncode and all(p in bad.stdout for p in points), bad.stdout)
 check("its copies are gone", machines() == before)
 done = rotate(lab, "--check", PAY)
 check("both points were repaired in a copy", all(f"point {p}: repaired in" in done.stdout for p in points))

@@ -11,7 +11,7 @@ use virtax::{Client, Phase};
 
 use crate::map::Map;
 
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 pub struct Findings {
     /// The key looked for, by the start of its hash.
     pub key: String,

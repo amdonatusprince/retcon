@@ -188,6 +188,9 @@ impl Rotation {
             .is_some_and(|files| !files.changed.is_empty() || !files.left.is_empty());
         if had || files {
             println!("  machine {}: {done}", machine.id);
+            if !machine.labels.contains_key(LABEL) {
+                self.report().machines.insert(machine.id.to_string(), done);
+            }
         }
         Ok(had || files)
     }

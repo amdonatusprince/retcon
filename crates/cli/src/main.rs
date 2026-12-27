@@ -7,6 +7,7 @@ mod layers;
 mod machine;
 mod map;
 mod point;
+mod report;
 mod rotate;
 mod scan;
 mod sleeping;
@@ -67,6 +68,9 @@ enum What {
         /// interrupted. Run the same command again to go on.
         #[arg(long, default_value = "/var/lib/retcon/journal.json")]
         journal: PathBuf,
+        /// Write what was done, and the scan after it, to this file as JSON.
+        #[arg(long)]
+        report: Option<PathBuf>,
     },
     /// Have the witness accept this key, and no other.
     Accept {
@@ -121,19 +125,31 @@ async fn main() -> anyhow::Result<()> {
             new,
             check,
             journal,
+            report,
         } => {
             let (old, new) = (keys::read(&old)?, keys::read(&new)?);
             let journal = journal::Journal::open(&journal)?;
             let client = cluster().await?;
             let mut rotation = rotate::Rotation::new(client, args.agent, old, new, check, journal)?;
-            let stopped = tokio::select! {
-                done = rotation.run(&secret) => { done?; false }
-                _ = tokio::signal::ctrl_c() => true,
+            let done = tokio::select! {
+                done = rotation.run(&secret) => done,
+                _ = tokio::signal::ctrl_c() => Err(anyhow::anyhow!("interrupted")),
             };
-            if stopped {
-                println!("interrupted: putting everything back");
+            if let Err(error) = done {
+                println!("{error:#}: putting everything back");
                 rotation.recover().await?;
-                anyhow::bail!("the rotation is not done: run the same command again to go on");
+                return Err(
+                    error.context("the rotation is not done: run the same command again to go on")
+                );
+            }
+            let said = rotation.report();
+            if let Some(path) = report {
+                std::fs::write(&path, serde_json::to_vec_pretty(&*said)?)
+                    .with_context(|| format!("writing {}", path.display()))?;
+            }
+            print!("{said}");
+            if !said.is_done() {
+                std::process::exit(2);
             }
         }
         What::Accept { key } => {
