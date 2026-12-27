@@ -6,11 +6,15 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
 use retcon_core::Secret;
 use retcon_core::wire::ACCEPTED;
+
+static ACCEPTS: AtomicU64 = AtomicU64::new(0);
+static REFUSALS: AtomicU64 = AtomicU64::new(0);
 
 const PORT: u16 = 80;
 /// More than any request it answers needs.
@@ -36,23 +40,52 @@ fn answer(mut stream: TcpStream) -> Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
     let from = stream.peer_addr()?.ip();
-    let key = bearer(BufReader::new(&stream).take(MOST))?;
+    let mut request = BufReader::new(&stream).take(MOST);
+    let mut first = String::new();
+    request.read_line(&mut first)?;
+    if first.starts_with("GET /metrics ") {
+        return send(&mut stream, "200 OK", &metrics());
+    }
+    let key = bearer(request)?;
     // Read at each call: a rotation changes it.
     let accepted = std::fs::read_to_string(ACCEPTED).unwrap_or_default();
     let (status, body) = judge(key.as_ref(), &accepted);
     println!("{from} {body}");
+    let calls = if status.starts_with("200") {
+        &ACCEPTS
+    } else {
+        &REFUSALS
+    };
+    calls.fetch_add(1, Ordering::Relaxed);
+    send(&mut stream, status, &format!("{body}\n"))
+}
+
+fn metrics() -> String {
+    let (accepted, refused) = (
+        ACCEPTS.load(Ordering::Relaxed),
+        REFUSALS.load(Ordering::Relaxed),
+    );
+    format!(
+        "# HELP retcon_witness_calls_total Calls, by whether their key was accepted.\n\
+         # TYPE retcon_witness_calls_total counter\n\
+         retcon_witness_calls_total{{result=\"accepted\"}} {accepted}\n\
+         retcon_witness_calls_total{{result=\"refused\"}} {refused}\n"
+    )
+}
+
+fn send(stream: &mut TcpStream, status: &str, body: &str) -> Result<()> {
     write!(
         stream,
-        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}\n",
-        body.len() + 1
+        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
     )?;
     Ok(())
 }
 
-/// The key of `Authorization: Bearer KEY`.
+/// The key of `Authorization: Bearer KEY`, in the lines after the first.
 fn bearer(request: impl BufRead) -> Result<Option<Secret>> {
     let mut key = None;
-    for line in request.lines().skip(1) {
+    for line in request.lines() {
         let line = retcon_core::Zeroizing::new(line?);
         if line.is_empty() {
             break;
@@ -86,8 +119,7 @@ mod tests {
 
     #[test]
     fn only_a_key_that_is_named_is_accepted() {
-        let request =
-            "GET / HTTP/1.1\r\nHost: w\r\nauthorization: Bearer sk_live_0123456789\r\n\r\n";
+        let request = "Host: w\r\nauthorization: Bearer sk_live_0123456789\r\n\r\n";
         let key = bearer(request.as_bytes()).unwrap().unwrap();
         let named = format!("{}\n{}\n", "0".repeat(64), key.sha256());
         assert_eq!(judge(Some(&key), &named).0, "200 OK");
@@ -98,10 +130,6 @@ mod tests {
 
     #[test]
     fn a_request_without_a_key_has_none() {
-        assert!(
-            bearer("GET / HTTP/1.1\r\n\r\n".as_bytes())
-                .unwrap()
-                .is_none()
-        );
+        assert!(bearer("Host: w\r\n\r\n".as_bytes()).unwrap().is_none());
     }
 }

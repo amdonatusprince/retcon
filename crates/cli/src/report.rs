@@ -9,6 +9,9 @@ use serde::Serialize;
 use crate::machine::Repaired;
 use crate::scan::Findings;
 
+/// The last one, from which metrics are made.
+pub const LAST: &str = "/var/lib/retcon/report.json";
+
 #[derive(Serialize)]
 pub struct Report {
     /// The keys, by the start of their hashes.

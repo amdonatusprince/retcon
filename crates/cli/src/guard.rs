@@ -3,12 +3,14 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::PoisonError;
 use std::time::Duration;
 
 use anyhow::Result;
 use retcon_core::wire::{Ask, Revoked};
 use virtax::{Client, Point};
 
+use crate::metrics::{Shared, now};
 use crate::point::LABEL;
 use crate::scan::ask;
 
@@ -55,20 +57,33 @@ async fn look(
 }
 
 /// Watches until it is stopped, or looks once. True if a point was flagged.
-pub async fn guard(client: &Client, agent: &Path, every: Duration, once: bool) -> Result<bool> {
+pub async fn guard(
+    client: &Client,
+    agent: &Path,
+    every: Duration,
+    once: bool,
+    watched: &Shared,
+) -> Result<bool> {
     let mut known = BTreeSet::new();
     let revoked: Revoked = ask(agent, &Ask::Guard)?;
     println!("watching for {} revoked keys", revoked.keys.len());
+    let count = || watched.lock().unwrap_or_else(PoisonError::into_inner);
+    count().keys = revoked.keys.len();
     loop {
         let flagged = match look(client, agent, &mut known).await {
-            Ok(flagged) => flagged,
+            Ok(flagged) => {
+                count().looked = now();
+                flagged
+            }
             // It goes on through a restart of Virtax or of the agent.
             Err(error) if !once => {
                 eprintln!("could not look: {error:#}");
+                count().failed += 1;
                 Vec::new()
             }
             Err(error) => return Err(error),
         };
+        count().flagged += flagged.len() as u64;
         for (point, keys) in &flagged {
             println!(
                 "point {} \"{}\" of machine {} contains the revoked key {keys}",

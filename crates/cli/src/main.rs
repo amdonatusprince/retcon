@@ -8,6 +8,7 @@ mod knock;
 mod layers;
 mod machine;
 mod map;
+mod metrics;
 mod point;
 mod report;
 mod rotate;
@@ -16,6 +17,7 @@ mod sleeping;
 mod store;
 mod wipe;
 
+use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use anyhow::Context;
@@ -88,6 +90,10 @@ enum What {
         /// Look at the points there are, and exit with 2 if one has a key.
         #[arg(long)]
         once: bool,
+        /// Serve metrics for Prometheus at this address, such as
+        /// 127.0.0.1:9469.
+        #[arg(long)]
+        metrics: Option<SocketAddr>,
     },
     /// Have the witness accept this key, and no other.
     Accept {
@@ -162,6 +168,9 @@ async fn main() -> anyhow::Result<()> {
                 );
             }
             let said = rotation.report();
+            if let Err(error) = std::fs::write(report::LAST, serde_json::to_vec_pretty(&*said)?) {
+                eprintln!("the metrics will not tell of this rotation: {error}");
+            }
             if let Some(path) = report {
                 std::fs::write(&path, serde_json::to_vec_pretty(&*said)?)
                     .with_context(|| format!("writing {}", path.display()))?;
@@ -171,9 +180,17 @@ async fn main() -> anyhow::Result<()> {
                 std::process::exit(2);
             }
         }
-        What::Guard { every, once } => {
+        What::Guard {
+            every,
+            once,
+            metrics,
+        } => {
             let every = std::time::Duration::from_secs(every.max(1));
-            if guard::guard(&cluster().await?, &args.agent, every, once).await? {
+            let watched = metrics::Shared::default();
+            if let Some(at) = metrics {
+                metrics::serve(at, watched.clone(), report::LAST.into())?;
+            }
+            if guard::guard(&cluster().await?, &args.agent, every, once, &watched).await? {
                 std::process::exit(2);
             }
         }
