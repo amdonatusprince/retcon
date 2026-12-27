@@ -6,6 +6,8 @@ use std::fmt::Write;
 use anyhow::Result;
 use virtax::{Client, Machine, Point};
 
+use crate::point::ROTATED;
+
 /// A machine or a point, and what it was made from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Node {
@@ -29,6 +31,12 @@ impl Map {
         let points = client.points().list();
         let (machines, points) = tokio::try_join!(machines, points)?;
         let mut family = Family::default();
+        let rotated = |labels: &BTreeMap<String, String>| {
+            labels
+                .get(ROTATED)
+                .map(|key| format!(", rotated to {key}"))
+                .unwrap_or_default()
+        };
         for machine in &machines {
             let on = machine
                 .on
@@ -36,8 +44,11 @@ impl Map {
                 .map(|on| format!(" on {on}"))
                 .unwrap_or_default();
             let text = format!(
-                "machine {} \"{}\" {}{on}",
-                machine.id, machine.name, machine.phase
+                "machine {} \"{}\" {}{on}{}",
+                machine.id,
+                machine.name,
+                machine.phase,
+                rotated(&machine.labels)
             );
             family.add(
                 machine.id.as_str(),
@@ -46,7 +57,12 @@ impl Map {
             );
         }
         for point in &points {
-            let text = format!("point {} \"{}\"", point.id, point.name);
+            let text = format!(
+                "point {} \"{}\"{}",
+                point.id,
+                point.name,
+                rotated(&point.labels)
+            );
             family.add(point.id.as_str(), text, Some(point.of.as_str()));
         }
         Ok(Self {

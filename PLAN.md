@@ -32,7 +32,7 @@ shared storage, and this project is tested on single-server installs.
 ## 4. More Virtax features
 
 - [x] Wake a repaired machine with a real request
-- [ ] Labels for what was repaired, and pins for fast starts
+- [x] Labels for what was repaired, and pins for fast starts
 - [ ] Metrics and a Grafana dashboard
 - [ ] EFI machines, with nothing installed inside
 

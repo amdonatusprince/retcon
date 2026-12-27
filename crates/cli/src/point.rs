@@ -14,6 +14,9 @@ use crate::scan::suspects;
 /// On all that Retcon makes for a rotation: the point it is for.
 pub const LABEL: &str = "retcon-point";
 
+/// On what was repaired: the key it has now, by the start of its hash. A
+/// machine passes it on to its points, and a point to its machines.
+pub const ROTATED: &str = "retcon-rotated";
 /// On a point that took the place of another: which. It is in no way special.
 pub const REPLACES: &str = "retcon-replaces";
 
@@ -97,16 +100,15 @@ impl Rotation {
             .point
             .labels
             .iter()
-            .filter(|(key, _)| ![REPLACES, REVOKED].contains(&key.as_str()));
+            .filter(|(key, _)| ![REPLACES, REVOKED, ROTATED].contains(&key.as_str()));
         let capture = handle
             .capture()
             .name(&fork.point.name)
             .tags(fork.point.tags.clone());
         let new = capture
             .labels(labels)
-            .label(REPLACES, fork.point.id.as_str())
-            .wait()
-            .await;
+            .label(REPLACES, fork.point.id.as_str());
+        let new = new.label(ROTATED, self.new.fingerprint()).wait().await;
         for net in fork.point.shape.nets() {
             handle.egress(&net.name, Egress::Nothing).await?;
         }
@@ -116,6 +118,14 @@ impl Rotation {
             .remove()
             .await
             .context("removing the old point")?;
+        if let Some(pinned) = &fork.point.pinned {
+            let mut pin = self.client.point(&new.id).pin();
+            for worker in pinned.to.iter().flatten() {
+                pin = pin.on(worker.clone());
+            }
+            pin.await
+                .context("pinning the new point as the old one was")?;
+        }
         Ok(new.id)
     }
 
@@ -195,6 +205,9 @@ impl Rotation {
             println!("  machine {}: {done}", machine.id);
             if !machine.labels.contains_key(LABEL) {
                 self.report().machines.insert(machine.id.to_string(), done);
+                let labels = machine.labels.iter().filter(|(key, _)| *key != ROTATED);
+                let update = self.client.machine(machine).update().labels(labels);
+                update.label(ROTATED, self.new.fingerprint()).await?;
             }
         }
         Ok(had || files)
