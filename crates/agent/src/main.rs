@@ -2,6 +2,7 @@
 //! what only root can: the memory of machines and the pool.
 
 mod ends;
+mod guard;
 mod held;
 mod memory;
 mod pool;

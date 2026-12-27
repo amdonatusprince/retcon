@@ -5,6 +5,7 @@ use anyhow::{Context, Result, bail, ensure};
 use retcon_core::wire::Traced;
 use virtax::{Block, Egress, Machine, Net, NetworkId, Point, PointId, PointState, RemoveDisks};
 
+use crate::guard::REVOKED;
 use crate::machine::arrive;
 use crate::map::Map;
 use crate::rotate::Rotation;
@@ -92,7 +93,11 @@ impl Rotation {
         }
         // Exactly the old one's: else it would have those of the copy, and so
         // would every machine made from it.
-        let labels = fork.point.labels.iter().filter(|(key, _)| *key != REPLACES);
+        let labels = fork
+            .point
+            .labels
+            .iter()
+            .filter(|(key, _)| ![REPLACES, REVOKED].contains(&key.as_str()));
         let capture = handle
             .capture()
             .name(&fork.point.name)

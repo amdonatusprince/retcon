@@ -2,6 +2,7 @@
 //! bytes, and what the controller and the agents say to each other.
 
 pub mod find;
+pub mod mark;
 pub mod secret;
 pub mod wire;
 

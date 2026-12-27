@@ -27,7 +27,7 @@ shared storage, and this project is tested on single-server installs.
 - [x] Guest service: fix files, and say when a copy starts or wakes
 - [x] Resume a rotation that was interrupted
 - [x] `retcon rotate`: everything in one command, with a report as proof
-- [ ] `retcon guard`: flag new points that contain a revoked key
+- [x] `retcon guard`: flag new points that contain a revoked key
 
 ## 4. More Virtax features
 

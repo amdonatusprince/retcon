@@ -124,6 +124,12 @@ impl Rotation {
             self.settle(machine).await?;
             println!("  machine {}: sleeps again", machine.machine.id);
         }
+        ask::<()>(
+            &self.agent,
+            &Ask::Revoke {
+                key: self.old.clone(),
+            },
+        )?;
         self.step("the scan after it");
         let after = scan(&self.client, &self.agent, &self.old).await?;
         if !after.pool.is_clean() {

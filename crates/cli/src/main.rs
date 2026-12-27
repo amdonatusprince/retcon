@@ -1,6 +1,7 @@
 //! Retcon: takes a leaked key out of Virtax machines that already exist.
 
 mod files;
+mod guard;
 mod journal;
 mod keys;
 mod layers;
@@ -71,6 +72,16 @@ enum What {
         /// Write what was done, and the scan after it, to this file as JSON.
         #[arg(long)]
         report: Option<PathBuf>,
+    },
+    /// Watch for new points that contain a revoked key, and label them. Every
+    /// key that was rotated out is one.
+    Guard {
+        /// How often to look, in seconds.
+        #[arg(long, default_value_t = 5)]
+        every: u64,
+        /// Look at the points there are, and exit with 2 if one has a key.
+        #[arg(long)]
+        once: bool,
     },
     /// Have the witness accept this key, and no other.
     Accept {
@@ -149,6 +160,12 @@ async fn main() -> anyhow::Result<()> {
             }
             print!("{said}");
             if !said.is_done() {
+                std::process::exit(2);
+            }
+        }
+        What::Guard { every, once } => {
+            let every = std::time::Duration::from_secs(every.max(1));
+            if guard::guard(&cluster().await?, &args.agent, every, once).await? {
                 std::process::exit(2);
             }
         }

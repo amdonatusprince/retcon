@@ -9,7 +9,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result, bail};
 use retcon_core::find::PAGE;
-use retcon_core::wire::Scanned;
+use retcon_core::mark::Mark;
+use retcon_core::wire::{ByName, Scanned};
 use retcon_core::{Finder, Found, Secret};
 
 use crate::held;
@@ -191,8 +192,37 @@ impl Module {
         Ok(found)
     }
 
-    /// One layer alone, through a region of our own that lies on it only.
     fn count_layer(&self, layer: &str, size: u64, finder: &Finder) -> Result<Found> {
+        self.alone(layer, size, |region| self.count(region, size, finder))
+    }
+
+    /// Copies of each marked key in a layer.
+    pub fn count_marks(&self, layer: &str, size: u64, marks: &[Mark]) -> Result<ByName<Found>> {
+        self.alone(layer, size, |region| {
+            let keep = marks.iter().map(Mark::longest).max().unwrap_or(0);
+            let (mut window, mut found) = (Vec::new(), ByName::<Found>::new());
+            self.read(region, size, |piece| {
+                // Most of a layer is empty.
+                if piece.iter().all(|byte| *byte == 0) {
+                    window.clear();
+                    return;
+                }
+                let from = window.len();
+                window.extend_from_slice(piece);
+                for mark in marks {
+                    let copies = mark.count(&window, from);
+                    if !copies.is_empty() {
+                        found.entry(mark.key.clone()).or_default().all(&copies);
+                    }
+                }
+                window.drain(..window.len().saturating_sub(keep));
+            })?;
+            Ok(found)
+        })
+    }
+
+    /// One layer alone, through a region of our own that lies on it only.
+    fn alone<T>(&self, layer: &str, size: u64, look: impl FnOnce(Name) -> Result<T>) -> Result<T> {
         static MADE: AtomicU64 = AtomicU64::new(0);
         let number = MADE.fetch_add(1, Ordering::Relaxed);
         let own = name(&format!("retcon.{}.{number:x}", std::process::id()))?;
@@ -220,7 +250,7 @@ impl Module {
         self.call(&mut *create)
             .with_context(|| format!("layer {layer}"))?;
         let region = create.region.name;
-        let found = self.count(region, size, finder);
+        let found = look(region);
         self.remove(REMOVE_REGION, region)
             .and_then(|()| self.remove(REMOVE_LAYER, own))
             .context("removing the region a layer was read through")?;

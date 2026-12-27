@@ -56,9 +56,9 @@ const URL_SAFE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwx
 /// One shape of the key. In base64 the first and the last character can hold
 /// bits of the key and of its neighbours: `needle` leaves them out, and
 /// `before` and `after` say which of their bits are the key's.
-struct Pattern {
-    form: Form,
-    needle: Vec<u8>,
+pub(crate) struct Pattern {
+    pub form: Form,
+    pub needle: Vec<u8>,
     before: Option<Shared>,
     after: Option<Shared>,
     alphabet: &'static [u8; 64],
@@ -70,7 +70,7 @@ struct Shared {
     bits: u8,
 }
 
-fn patterns(key: &[u8]) -> Vec<Pattern> {
+pub(crate) fn patterns(key: &[u8]) -> Vec<Pattern> {
     let plain = |form, needle| Pattern {
         form,
         needle,

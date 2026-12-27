@@ -31,6 +31,10 @@ pub enum Ask {
         old: Secret,
         new: Secret,
     },
+    /// Look for this key from now on: it must not be anywhere.
+    Revoke { key: Secret },
+    /// Which machines have a revoked key in a layer under their memory.
+    Guard,
     /// Have the witness accept this key, and no other.
     Accept { sha256: String },
     /// The layers under each piece of a machine's memory.
@@ -42,6 +46,14 @@ pub enum Ask {
     Checkpoints,
     /// The pool, and the worker's own files beside it.
     Trace { key: Secret },
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Revoked {
+    /// The keys looked for, by the start of their hashes.
+    pub keys: Vec<String>,
+    /// Machine, key, copies.
+    pub machines: ByName<ByName<Found>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
