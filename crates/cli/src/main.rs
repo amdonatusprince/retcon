@@ -64,6 +64,9 @@ enum What {
         /// A file that holds the key to use from now on.
         #[arg(long)]
         new: PathBuf,
+        /// Go on even if the old key is found nowhere here.
+        #[arg(long)]
+        unseen: bool,
         /// A command run in each machine after its repair, by `sh -c`. It must
         /// succeed only if the machine works with the new key.
         #[arg(long)]
@@ -146,6 +149,7 @@ async fn main() -> anyhow::Result<()> {
             secret,
             old,
             new,
+            unseen,
             check,
             knock,
             journal,
@@ -156,11 +160,15 @@ async fn main() -> anyhow::Result<()> {
             let client = cluster().await?;
             let mut rotation = rotate::Rotation::new(client, args.agent, old, new, check, journal)?;
             rotation.knock = knock;
+            rotation.unseen = unseen;
             let done = tokio::select! {
                 done = rotation.run(&secret) => done,
                 _ = tokio::signal::ctrl_c() => Err(anyhow::anyhow!("interrupted")),
             };
             if let Err(error) = done {
+                if !rotation.begun {
+                    return Err(error);
+                }
                 println!("{error:#}: putting everything back");
                 rotation.recover().await?;
                 return Err(

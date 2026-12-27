@@ -182,6 +182,11 @@ impl Module {
         Ok(())
     }
 
+    #[cfg_attr(not(target_os = "linux"), expect(dead_code))]
+    pub fn read_whole(&self, region: &held::Region, each: impl FnMut(&[u8])) -> Result<()> {
+        self.read(name(&region.name)?, region.size, each)
+    }
+
     fn count(&self, region: Name, size: u64, finder: &Finder) -> Result<Found> {
         let mut found = Found::default();
         let mut stream = finder.stream(0);

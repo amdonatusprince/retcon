@@ -34,9 +34,12 @@ pub async fn arrive(what: &str, step: Arriving) -> Result<Machine> {
     }
 }
 
+/// Enough for a command that answers at once.
+pub const SHORT: Duration = Duration::from_secs(60);
+
 /// Runs a command inside the machine, and gives what it wrote.
-pub async fn run(machine: &MachineHandle, command: &str) -> Result<String> {
-    let exec = Exec::new(["sh", "-c", command]).timeout(Duration::from_secs(60));
+pub async fn run(machine: &MachineHandle, command: &str, most: Duration) -> Result<String> {
+    let exec = Exec::new(["sh", "-c", command]).timeout(most);
     let mut written = machine.exec(exec, tokio_stream::empty()).await?;
     let (mut output, mut errors) = (Vec::new(), Vec::new());
     while let Some(next) = written.next().await {
@@ -138,7 +141,7 @@ impl Rotation {
             // A program may need a moment after it was held still.
             let mut last = Ok(String::new());
             for _ in 0..10 {
-                last = run(machine, command).await;
+                last = run(machine, command, SHORT).await;
                 if last.is_ok() {
                     return Ok(());
                 }
@@ -151,11 +154,16 @@ impl Rotation {
 
     /// Repairs a machine that runs or is paused. The files come first: reading
     /// them leaves the old key in the machine's memory.
-    pub async fn repair(&self, machine: &Machine) -> Result<Repaired> {
+    ///
+    /// The operator's check is for those that had the key: the others need not
+    /// be able to do what it asks.
+    pub async fn repair(&self, machine: &Machine, had: bool) -> Result<Repaired> {
         let files = self.files(machine).await?;
         let memory = self.rewrite(machine).await?.changed.total();
         // In a machine with a system of its own no command can be run.
+        let had = had || files.as_ref().is_some_and(Fixed::is_any);
         let checked = self.check.is_some()
+            && had
             && machine.phase == Phase::Running
             && machine.shape.kind == Kind::Oci;
         if checked {

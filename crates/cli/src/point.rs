@@ -2,7 +2,7 @@
 //! from it, repaired, and later saved again in the point's place.
 
 use anyhow::{Context, Result, bail, ensure};
-use retcon_core::wire::Traced;
+use retcon_core::wire::{Fixed, Traced};
 use virtax::{Block, Egress, Machine, Net, NetworkId, Point, PointId, PointState, RemoveDisks};
 
 use crate::guard::REVOKED;
@@ -196,11 +196,8 @@ impl Rotation {
     /// Whether the machine had the key, in its memory, its layers or its files.
     pub async fn repair_if_needed(&self, machine: &Machine) -> Result<bool> {
         let had = !self.seen(machine.id.as_str())?.is_clean();
-        let done = self.repair(machine).await?;
-        let files = done
-            .files
-            .as_ref()
-            .is_some_and(|files| !files.changed.is_empty() || !files.left.is_empty());
+        let done = self.repair(machine, had).await?;
+        let files = done.files.as_ref().is_some_and(Fixed::is_any);
         if had || files {
             println!("  machine {}: {done}", machine.id);
             if !machine.labels.contains_key(LABEL) {

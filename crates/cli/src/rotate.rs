@@ -22,6 +22,10 @@ pub struct Rotation {
     pub check: Option<String>,
     /// A command that makes a request to a machine's host.
     pub knock: Option<String>,
+    /// Go on even if the old key is found nowhere.
+    pub unseen: bool,
+    /// Whether anything was changed yet.
+    pub begun: bool,
     /// Whether machines here can be given the guest service.
     pub has_guest: bool,
     pub journal: Journal,
@@ -51,6 +55,8 @@ impl Rotation {
             new,
             check,
             knock: None,
+            unseen: false,
+            begun: false,
             has_guest: false,
             journal,
             report: Mutex::new(report),
@@ -69,6 +75,17 @@ impl Rotation {
         let services = self.client.guest_services().list().await?;
         self.has_guest = services.iter().any(|service| service.name == GUEST);
         let secret = store::resolve(&self.client, secret).await?;
+        // With a mistyped key, a good secret would be overwritten for nothing.
+        if !self.unseen {
+            ensure!(
+                scan(&self.client, &self.agent, &self.old)
+                    .await?
+                    .is_anywhere(),
+                "the old key, {}, is nowhere on this worker, so nothing was changed. \
+                 Is it the right one? If so, --unseen puts the new one in the store",
+                self.old.fingerprint()
+            );
+        }
         println!(
             "rotating {} to {}",
             self.old.fingerprint(),
@@ -76,6 +93,7 @@ impl Rotation {
         );
         self.report().secret = secret.to_string();
         self.step("the secret store");
+        self.begun = true;
         store::set(&self.client, &secret, &self.new).await?;
         println!("  {secret} holds the new key");
         // From here on the old key is refused, as if its issuer had revoked it.
@@ -160,12 +178,15 @@ impl Rotation {
                 .pool
                 .segments
                 .iter()
-                .all(|segment| segment.kind.is_disk());
+                .all(|segment| segment.kind.is_disk() && !segment.layer.starts_with("image-"));
             let mut what = format!("{copies} copies are left on the drive");
-            if disks && after.pool.beside.is_empty() {
+            if disks && after.pool.beside.is_empty() && why.is_empty() {
                 what += ", in old blocks of disks: a file had the key, and Virtax keeps what a disk's block was before. No machine reads them, and they go with the disk";
             }
-            self.problem(format!("{what} ({})", why.join("; ")));
+            if !why.is_empty() {
+                what += &format!(" ({})", why.join("; "));
+            }
+            self.problem(what);
         }
         let mut report = self.report();
         report.after = Some(after);

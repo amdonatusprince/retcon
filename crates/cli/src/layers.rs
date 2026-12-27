@@ -7,12 +7,12 @@
 //!  - more than 8 that no other machine and no point has, or
 //!  - 32 that no other machine has. Points may have those.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
 use retcon_core::wire::{Ask, Scanned};
-use virtax::{Machine, Phase, Point};
+use virtax::{Machine, MachineId, Phase, Point};
 
 use crate::machine::arrive;
 use crate::point::LABEL;
@@ -37,7 +37,8 @@ fn dirty(scanned: &Scanned) -> BTreeSet<String> {
 impl Rotation {
     /// Cleans the layers of every machine here.
     pub async fn layers(&self) -> Result<()> {
-        let mut tried = BTreeSet::new();
+        // Twice at most: a request may wake one that sleeps for another's sake.
+        let mut tried: BTreeMap<MachineId, u32> = BTreeMap::new();
         loop {
             let mut machines: Vec<Machine> = self.client.machines().list().await?;
             machines.retain(|machine| in_memory(machine.phase));
@@ -47,7 +48,7 @@ impl Rotation {
             let mut next = None;
             for machine in machines
                 .iter()
-                .filter(|machine| !tried.contains(&machine.id))
+                .filter(|machine| tried.get(&machine.id).is_none_or(|times| *times < 2))
             {
                 let layers = dirty(&self.seen(machine.id.as_str())?);
                 if !layers.is_empty() {
@@ -58,7 +59,9 @@ impl Rotation {
             let Some((machine, layers)) = next else {
                 return Ok(());
             };
-            tried.insert(machine.id.clone());
+            let again = tried.entry(machine.id.clone()).or_default();
+            *again += 1;
+            let last = *again == 2;
             let mut sharing = Vec::new();
             for other in machines.iter().filter(|other| other.id != machine.id) {
                 let under: Vec<Vec<String>> = self.under(other)?;
@@ -71,9 +74,10 @@ impl Rotation {
                     "  machine {}: layers clean after {captures} captures",
                     machine.id
                 ),
-                Err(error) => {
-                    self.problem(format!("the layers of machine {}: {error:#}", machine.id))
+                Err(error) if last => {
+                    self.problem(format!("the layers of machine {}: {error:#}", machine.id));
                 }
+                Err(error) => println!("  machine {}: once more, as {error:#}", machine.id),
             }
         }
     }

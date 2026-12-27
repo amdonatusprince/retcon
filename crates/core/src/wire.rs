@@ -44,8 +44,18 @@ pub enum Ask {
     ClearEnds { layer: String },
     /// The disk layers that have checkpoint segments, and how many.
     Checkpoints,
+    /// These segments of the pool only, and what every one was begun for.
+    Watch { key: Secret, segments: Vec<u64> },
     /// The pool, and the worker's own files beside it.
     Trace { key: Secret },
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Watched {
+    /// Copies in the segments asked for.
+    pub copies: u64,
+    /// What each segment of the pool was last begun for, in their order.
+    pub owners: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -185,6 +195,13 @@ pub struct Fixed {
     pub left: ByName<String>,
     /// The moments Virtax told the service of since it started.
     pub moments: Vec<String>,
+}
+
+impl Fixed {
+    /// Whether a file had the key.
+    pub fn is_any(&self) -> bool {
+        !self.changed.is_empty() || !self.left.is_empty()
+    }
 }
 
 /// A protobuf message of one field, `bytes json = 1`.

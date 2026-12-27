@@ -29,9 +29,14 @@ pub struct Findings {
 
 impl Findings {
     pub fn is_clean(&self) -> bool {
-        self.pool.is_clean()
-            && self.machines.values().all(Scanned::is_clean)
-            && self.elsewhere.is_empty()
+        !self.is_anywhere() && self.elsewhere.is_empty()
+    }
+}
+
+impl Findings {
+    /// Whether a copy was found, wherever.
+    pub fn is_anywhere(&self) -> bool {
+        !self.pool.is_clean() || !self.machines.values().all(Scanned::is_clean)
     }
 }
 

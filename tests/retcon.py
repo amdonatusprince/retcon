@@ -15,6 +15,10 @@ proofs.APP = proofs.APP.replace("import hashlib,", "import urllib.request, urlli
         env = open""")
 PAY = "wget -qO- http://127.0.0.1:8080/pay"
 
+# On a single node the ingress node has a network namespace of its own. What comes
+# in from the network is handed to it, but not what this host itself sends.
+INGRESS = ["sudo", "ip", "netns", "exec", "vx-ingress"]
+
 BIN = os.environ.get("RETCON_BIN", os.path.join(HERE, "..", "bin"))
 
 
@@ -36,7 +40,10 @@ def key_file(key):
 
 
 def retcon(*args, fails=False, timeout=900):
-    done = subprocess.run(["sudo", "--preserve-env=VIRTAX_API,VIRTAX_API_KEY", f"{BIN}/retcon", *args], text=True, capture_output=True, timeout=timeout)
+    try:
+        done = subprocess.run(["sudo", "--preserve-env=VIRTAX_API,VIRTAX_API_KEY", f"{BIN}/retcon", *args], text=True, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired as late:
+        raise SystemExit(f"retcon {args[0]} took too long, after saying:\n{(late.stdout or b'').decode()}")
     if done.returncode and not fails:
         raise SystemExit(f"retcon {' '.join(args)}: {done.returncode}\n{done.stdout}\n{done.stderr}")
     return done

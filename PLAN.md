@@ -38,7 +38,7 @@ shared storage, and this project is tested on single-server installs.
 
 ## 5. Hardening
 
-- [ ] Failure tests: wrong key, crash midway, many machines on one point
+- [x] Failure tests: wrong key, crash midway, many machines on one point
 - [ ] A repeatable demo with measured timings
 
 ## 6. Submission

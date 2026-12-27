@@ -8,7 +8,7 @@ use std::os::unix::fs::FileExt;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use retcon_core::wire::{ByName, Kind, Segment, Traced};
+use retcon_core::wire::{ByName, Kind, Segment, Traced, Watched};
 use retcon_core::{Finder, Found, Secret};
 
 use crate::held::{self, Machines};
@@ -98,6 +98,27 @@ pub fn checkpoints(pool: &Path) -> Result<ByName<u64>> {
         }
     }
     Ok(found)
+}
+
+/// Much less to read than a trace, for a wipe that asks after each step. A copy
+/// that goes on in the next segment is left to the trace.
+pub fn watch(pool: &Path, key: &Secret, numbers: &[u64]) -> Result<Watched> {
+    let (file, finder) = (File::open(pool)?, Finder::new(key));
+    let mut watched = Watched::default();
+    let mut buffer = vec![0; PIECE as usize];
+    for number in numbers {
+        let mut stream = finder.stream(0);
+        for piece in 0..SEGMENT / PIECE {
+            file.read_exact_at(&mut buffer, number * SEGMENT + piece * PIECE)?;
+            stream.feed(&buffer, |_, _| watched.copies += 1);
+        }
+        stream.end(|_, _| watched.copies += 1);
+    }
+    for segment in 0..file.metadata()?.len() / SEGMENT {
+        let (kind, layer) = owner(&file, segment)?;
+        watched.owners.push(format!("{kind:?} {layer}"));
+    }
+    Ok(watched)
 }
 
 /// The machines that have a layer: under their memory, or begun for a disk of
@@ -200,6 +221,11 @@ mod tests {
         put(3, 9000, KEY.as_bytes());
         put(3, PIECE - 7, KEY.as_bytes());
         put(4, 70_000, KEY.as_bytes());
+        let key = Secret::new(KEY).unwrap();
+        let watched = watch(&path, &key, &[1, 3]).unwrap();
+        assert_eq!((watched.copies, watched.owners.len()), (3, 6));
+        assert_eq!(watched.owners[3], "DiskLog dsk_b.7");
+        assert_eq!(watch(&path, &key, &[2]).unwrap().copies, 0);
         let machines: Machines = serde_json::from_str(
             r#"{"mch_a":{"regions":[{"name":"r","at":0,"size":1,"under":["mch_a.1"],"own":"x"}],"taps":[],"volumes":["dsk_a"]},
                 "mch_b":{"regions":[],"taps":["t"],"volumes":["dsk_b"]}}"#,

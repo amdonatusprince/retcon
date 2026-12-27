@@ -70,6 +70,7 @@ fn answer(ask: Ask, pool: &Path) -> Result<Value> {
         Ask::Revoke { key } => serde_json::to_value(guard::revoke(&key)?)?,
         Ask::Guard => serde_json::to_value(guard::look()?)?,
         Ask::Accept { sha256 } => serde_json::to_value(accept(&sha256)?)?,
+        Ask::Watch { key, segments } => serde_json::to_value(pool::watch(pool, &key, &segments)?)?,
         Ask::Trace { key } => serde_json::to_value(pool::trace(pool, &key)?)?,
     })
 }

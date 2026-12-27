@@ -6,14 +6,15 @@ lab = Lab()
 source = lab.source()
 host_id = made("host", "create", "app.retcon.test", "--to", f"{source}:8080", "--wakes")
 was = lab.ask(source)["nonce"]
-KNOCK = "curl -skf --max-time 100 --resolve $HOST:443:$ADDRESS https://$HOST/pay"
-address = os.environ["VIRTAX_API"]
-by_hand = lambda: subprocess.run(["sh", "-c", KNOCK], env={**os.environ, "HOST": "app.retcon.test", "ADDRESS": address}, text=True, capture_output=True)
-for _ in range(40):
-    if "refused" in subprocess.run(["sh", "-c", KNOCK.replace("-skf", "-sk")], env={**os.environ, "HOST": "app.retcon.test", "ADDRESS": address}, text=True, capture_output=True).stdout:
+KNOCK = "ip netns exec vx-ingress curl -skf --max-time 100 --resolve $HOST:443:$ADDRESS https://$HOST/pay"
+ASK = [*INGRESS, "curl", "-sk", "--max-time", "100", "--resolve", f"app.retcon.test:443:{os.environ['VIRTAX_API']}", "https://app.retcon.test/pay"]
+by_hand = lambda: subprocess.run(ASK, text=True, capture_output=True)
+for _ in range(60):
+    answer = by_hand()
+    if "refused" in answer.stdout:
         break
     time.sleep(1)
-check("the witness refuses the old key, asked from outside", by_hand().returncode != 0, by_hand().stderr)
+check("asked from outside, the witness refuses the old key", "refused" in answer.stdout, answer.stdout + answer.stderr)
 vx("machine", "hibernate", source, "--wait")
 rotate(lab, "--check", PAY, "--knock", KNOCK, "--report", "report.json")
 report = json.load(open("report.json"))

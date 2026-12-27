@@ -28,7 +28,7 @@ http.server.HTTPServer(("", 8080), App).serve_forever()
 
 def call(path="/", key=None):
     more = ["--data-binary", "@" + key_file(key)] if key else []
-    done = subprocess.run(["curl", "-skf", "--max-time", "10", "--resolve", f"{NAME}:443:{ADDRESS}", *more, f"https://{NAME}{path}"],
+    done = subprocess.run([*INGRESS, "curl", "-skf", "--max-time", "10", "--resolve", f"{NAME}:443:{ADDRESS}", *more, f"https://{NAME}{path}"],
                           text=True, capture_output=True)
     return done.stdout if done.returncode == 0 else ""
 
@@ -66,6 +66,8 @@ for _ in range(180):
     if call():
         break
     time.sleep(1)
+if not call():
+    subprocess.run(f"timeout 5 script -qec 'vx machine console {machine}' /dev/null | tail -c 3000", shell=True)
 check("Debian booted, and its program answers", bool(call()))
 lab.store = made("secret", "store", "create", "--name", "lab", "--secret", "API_KEY=-", stdin=lab.old)
 check("it is given the key", call(key=lab.old) == "kept")
