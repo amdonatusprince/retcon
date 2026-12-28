@@ -43,4 +43,4 @@ shared storage, and this project is tested on single-server installs.
 
 ## 6. Submission
 
-- [ ] README: what works, results and limits
+- [x] README: what works, results and limits

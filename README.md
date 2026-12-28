@@ -8,218 +8,185 @@ Retcon swaps a leaked secret for a new one inside running machines, sleeping mac
 
 A Virtax point is a snapshot of a running machine, memory included. If a program held an API key when the point was taken, the key is in the point and in every machine started from it.
 
-When that key leaks, changing it only helps from now on:
+When that key leaks, changing it in the secret store only helps from now on:
 
 - old points still contain the leaked key;
 - machines started from them wake up with a key that no longer works;
-- a running program keeps the old environment variable until it restarts.
+- a running program keeps the old key until it restarts;
+- deleted copies stay on the drive until something overwrites them.
 
 The usual answer is to delete the snapshots and lose the state they were kept for.
 
 ## What Retcon does
 
-```text
-retcon rotate STRIPE_KEY
+```bash
+retcon rotate STRIPE_KEY --old leaked.key --new new.key --check 'wget -qO- http://127.0.0.1:8080/pay'
 ```
 
-1. **Find** every copy of the old key in memory and on disk.
-2. **Rewrite** it to the new key.
-3. **Prove** the result by scanning again and making a real call with the new key.
-4. **Replace** the old state only if the proof passes.
+`--check` is any command that succeeds in a machine only if it works with the new key.
 
-After that, Retcon keeps watching and flags any new point that contains a revoked key.
+1. **Find** every copy of the old key: in machine memory, in the layers under it, in files and on the drive.
+2. **Rewrite** it to the new key while the machine is paused. Its programs go on where they were.
+3. **Check** each machine with your own command, against a service that refuses the old key.
+4. **Replace** points only once their repaired copy is whole and clean.
+5. **Wipe** what is left on the drive, and scan everything again as proof.
+
+After that, `retcon guard` flags any new point that contains a revoked key. It keeps only hashes, never the key.
 
 Retcon uses exact matching and repeatable checks. It does not use AI.
 
-## Architecture
+## Results
+
+Measured by [tests/demo.py](tests/demo.py) on a GitHub-hosted runner with Virtax 0.1.24. A shop, a second machine, a sleeping machine and a snapshot all hold the leaked key, while a customer calls the shop about every 50 ms through Virtax's ingress.
+
+| | |
+|---|---|
+| Whole rotation | 107 s |
+| Successful payments during it | 1,463 |
+| Refused or failed payments during it | 40 |
+| Longest time without a successful payment | 2.7 s |
+| Old copies on the drive | 19 before, 0 after |
+| Processes restarted | 0 |
+
+These are from one run, and times vary with the host. A rotation of eight machines started from one snapshot took 207 s.
+
+## How it works
 
 ```mermaid
 flowchart TB
-    user["Operator"] --> cli["retcon CLI"]
-    cli --> ctl["Retcon controller"]
+    user["Operator"] --> cli["retcon"]
 
     subgraph control["Virtax control plane"]
         api["Control API"]
         secrets["Secret stores"]
-        events["Event stream"]
     end
 
-    subgraph worker["Each Virtax worker"]
-        agent["Retcon agent (runs as root)"]
+    subgraph worker["Virtax worker"]
+        agent["retcon-agent, runs as root"]
         module["Virtax host module: machine memory"]
-        witness["Retcon witness (host service)"]
-        subgraph quarantine["Quarantine network, no internet access"]
-            fork["Fork under repair"]
-            guest["Retcon guest service"]
+        witness["retcon-witness, a host service"]
+        subgraph alone["A network of its own, no way out"]
+            fork["Copy of a point, under repair"]
         end
         live["Running and sleeping machines"]
+        guest["retcon-guest, a guest service"]
     end
 
-    pool[("Shared storage: points, disks, memory layers")]
-    metrics["Metrics and Grafana"]
+    pool[("Storage pool: points, disks, memory layers")]
+    metrics["Prometheus and Grafana"]
 
-    ctl -->|"fork, pause, capture, wake"| api
-    ctl -->|"store the new key"| secrets
-    events -->|"new points"| ctl
-    ctl -->|"scan and rewrite jobs"| agent
-    agent -->|"read layers"| module
-    agent -->|"rewrite while paused"| fork
-    agent -->|"rewrite while paused"| live
-    fork --- guest
-    fork -->|"test call with the new key"| witness
-    witness -->|"pass or fail"| ctl
-    module <--> pool
-    ctl --> metrics
+    cli -->|"fork, pause, capture, hibernate, wake"| api
+    cli -->|"the new key"| secrets
+    cli -->|"scan, rewrite, trace, clear"| agent
+    agent -->|"reads layers"| module
+    agent -->|"rewrites while paused"| fork
+    agent -->|"rewrites while paused"| live
+    agent -->|"finds copies, zeroes unused ends"| pool
+    guest -->|"fixes files"| fork
+    guest -->|"fixes files"| live
+    fork -->|"a call with the new key"| witness
+    live -->|"a call with the new key"| witness
+    cli -->|"retcon guard"| metrics
 ```
 
 | Part | Job |
 |---|---|
-| **CLI** | Starts a scan or a rotation and shows the report |
-| **Controller** | Maps which points, forks and machines are related, runs each repair, and records progress so it can resume |
-| **Agent** | Scans and rewrites memory on a worker. It needs root, so it is a separate program, not a Virtax host service |
-| **Witness** | A Virtax host service that accepts only the new key. Machines can reach it even with internet access off |
-| **Guest service** | Fixes files inside the machine and reports when a copy starts or wakes |
+| **retcon** | The command: `doctor`, `map`, `scan`, `rotate`, `guard`, `accept` |
+| **retcon-agent** | Reads and rewrites machine memory, and finds copies on the drive. It needs root on the worker |
+| **retcon-witness** | A Virtax host service that accepts only the new key. Machines reach it even with no way out |
+| **retcon-guest** | A Virtax guest service that fixes files. Machines get it only for as long as that takes |
 
-## How a rotation works
+### A rotation, step by step
 
 ```mermaid
 flowchart TD
-    start["retcon rotate"] --> store["Put the new key in the secret store"]
-    store --> map["Map related points, forks and machines"]
-    map --> scan["Scan each shared memory layer once, then disks"]
-    scan --> kind{"Where is the old key?"}
-
-    kind -->|"Running machine"| r1["Pause"]
-    r1 --> r2["Rewrite memory"]
-    r2 --> r3["Resume and fix files"]
-
-    kind -->|"Sleeping machine"| h1["Turn internet access off, then wake"]
-    h1 --> h2["Pause and rewrite memory"]
-    h2 --> h3["Resume, fix files and test"]
-
-    kind -->|"Point"| p1["Fork into quarantine"]
-    p1 --> p2["Pause and rewrite memory"]
-    p2 --> p3["Resume, fix files and test"]
-
-    r3 --> check{"Old key gone and new key works?"}
-    h3 --> check
-    p3 --> check
-
-    check -->|"No"| keep["Keep the original and report why"]
-    check -->|"Yes, running"| done["Leave it running"]
-    check -->|"Yes, sleeping"| sleep["Restore access and hibernate again"]
-    check -->|"Yes, point"| capture["Capture a new point and retire the old one"]
-
-    done --> clean["Remove old layers once nothing uses them"]
-    sleep --> clean
-    capture --> clean
-    clean --> report["Final scan and report"]
+    start["retcon rotate"] --> nowhere{"Is the old key anywhere?"}
+    nowhere -->|"No"| refuse["Refuse, and change nothing"]
+    nowhere -->|"Yes"| store["Put the new key in the store. The witness refuses the old one from now on"]
+    store --> running["Running machines: fix files, pause, rewrite memory, resume, check"]
+    running --> points["Points: start a copy with no way out, and repair it the same way"]
+    points --> sleeping["Sleeping machines: close the way out, wake, repair, pause"]
+    sleeping --> layers["Capture until Virtax merges the old layers away"]
+    layers --> replace["Save each repaired copy in its point's place, then remove the old point"]
+    replace --> drive["Overwrite free space, and zero the unused ends of segments"]
+    drive --> back["Sleepers sleep again. Repair copies are removed"]
+    back --> proof["Scan everything again, and report"]
 ```
 
-Running and sleeping machines keep their ID and address. Points cannot be edited, so Retcon replaces them with a repaired copy.
+Three things made this hard:
 
-## Repairing one point
+- **Memory of a machine in use.** The host module has a write call, but refuses it while the machine's process is attached. The agent takes that process's own memory descriptor with `pidfd_getfd` and writes through it while the machine is paused. It stops unless exactly one process matches.
+- **Old layers.** A rewrite only changes the top layer. The old bytes stay in the frozen layers below. Virtax merges layers once a chain is deep enough and no other machine uses it, so Retcon takes short-lived points until it does. Machines that share the layers sleep meanwhile.
+- **The drive.** Virtax does not wipe the space it frees. Scratch machines fill the free segments with random data, and the agent zeroes the unused end of each segment in use.
 
-```mermaid
-sequenceDiagram
-    actor O as Operator
-    participant C as Controller
-    participant V as Virtax API
-    participant A as Agent
-    participant F as Fork
-    participant W as Witness
+Stopped by hand or by an error, a rotation puts every machine back as it was. If it is killed, the next one does that first. Run the same command again to go on.
 
-    O->>C: rotate STRIPE_KEY
-    C->>V: Start a fork on the quarantine network
-    V->>F: Continue from the point's memory
-    C->>V: Pause the fork
-    C->>A: Rewrite the old key
-    A->>F: Replace the bytes in memory
-    A->>F: Scan memory again
-    C->>V: Resume the fork
-    C->>F: Fix files through the guest service
-    F->>W: Call with the new key
-    W-->>C: Accepted or refused
-    alt Every check passes
-        C->>V: Capture the repaired point
-        C->>V: Retire the old point
-        C-->>O: Repaired, with evidence
-    else Any check fails
-        C->>V: Remove the fork
-        C-->>O: Original kept, with the reason
-    end
+## Try it
+
+You need a disposable x86-64 Linux host with KVM, kernel 6.17 or later and Docker. The script installs a single-node Virtax and changes the host's SSH, firewall and kernel settings.
+
+```bash
+rustup target add x86_64-unknown-linux-musl
+cargo build --release -p retcon
+cargo build --release --target x86_64-unknown-linux-musl -p retcon-agent -p retcon-witness -p retcon-guest
+mkdir -p bin && cp target/release/retcon target/x86_64-unknown-linux-musl/release/retcon-{agent,witness,guest} bin/
+
+SERVICES=$PWD/deploy/images.sh proofs/install.sh
+export PATH=$HOME/.local/bin:$PATH
+export VIRTAX_API=$(ip -4 -j route get 1.1.1.1 | jq -r '.[0].prefsrc')
+export VIRTAX_API_KEY=$(cat /tmp/virtax-install/.virtax-state/api-key)
+python3 tests/demo.py
 ```
 
-## The guard
+The demo also writes `demo.cast`, which `asciinema play demo.cast` shows again.
 
-```mermaid
-flowchart LR
-    new["A new point is captured"] --> event["Virtax event stream"]
-    event --> scan["Scan its new layers"]
-    scan --> found{"Revoked key found?"}
-    found -->|"No"| ok["Mark as clean"]
-    found -->|"Yes"| alert["Flag it and offer a repair"]
+On a cluster of your own, add what `deploy/images.sh` prints to `cluster.toml`, and run the agent and the command as root on the worker:
+
+```bash
+sudo bin/retcon-agent &
+sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY bin/retcon doctor
 ```
+
+`retcon guard --metrics 127.0.0.1:9469` serves metrics for the dashboard in [deploy/grafana.json](deploy/grafana.json).
 
 ## Virtax features used
 
 | Feature | Its job in Retcon |
 |---|---|
-| Secret stores | Hold the new key and update secret files |
 | Points and forks | The state being repaired, and safe copies to repair it in |
 | Pause and resume | Hold memory still during a rewrite |
-| Hibernate and wake | Repair sleeping machines |
-| Host module | Read memory and list what each layer holds |
-| Disks | Copy a point's disks and fix files in the copy |
-| Networks and egress rules | Quarantine repairs |
-| Host services | Run the witness |
-| Guest services and hooks | Fix files and report when a copy starts or wakes |
-| Event stream | Drive the guard |
-| Ports and hosts | Wake a repaired machine with a real request |
-| Pins | Keep repaired points fast to start |
-| Labels and tags | Record what was repaired and what it replaced |
-| Live migration | Show that a repair moves with the machine |
-| EFI machines | Repair memory with nothing installed inside |
-| Monitoring | Report scans, repairs and failures |
-| Rust SDK and Control API | Run the whole process |
+| Hibernate and wake | Repair sleeping machines, and let others release shared layers |
+| Host module | Read memory, and tell which layer holds what |
+| Secret stores | Hold the new key for every later start |
+| Disks | Copies for repairs, and scratch disks that overwrite free space |
+| Networks and egress rules | Keep copies under repair from sending anything |
+| Host services | The witness |
+| Guest services | Fix files inside machines |
+| Hosts and ingress | Wake a repaired machine with a real request |
+| Labels, tags and pins | A new point keeps those of the old, and says what it replaced |
+| EFI machines | Repaired from the outside, with nothing installed in them |
+| Rust SDK | Runs the whole process |
 
-## Status
+## Tests
 
-Retcon is at the design stage, and nothing is built yet. Steps marked **unproven** below still need a working test.
+Every push to `build` runs each file in [tests/](tests) on a Virtax of its own: a real cluster on a fresh host, not a mock. After a rotation, a second scanner, written separately in Python ([proofs/](proofs)), reads the raw drive and memory and must also find nothing.
 
-## What we must prove first
-
-1. **Writing to a paused machine (unproven).** The host module has a write call, but it refuses while the machine's process is attached. We plan to write through that process's memory instead.
-2. **Removing old layers (unproven).** A repaired point still sits on its parent's old memory layers, and they hold the leaked key. Virtax can merge layers, but not while another machine uses them. This may need a patch to Virtax.
-
-Until the second is proven, Retcon can claim that a repaired machine uses the new key. It cannot claim that the old key is gone from the cluster.
-
-## Build plan
-
-Everything below is in scope.
-
-1. **Proofs:** the two tests above.
-2. **Core:** scanning, quarantine, rewriting, the witness and replacing points.
-3. **Full coverage:** running and sleeping machines, the guard, guest hooks, wake on request, pins and labels.
-4. **Reach:** live migration, EFI machines and Grafana.
-5. **Submission:** a repeatable demo, measurements and a video of three minutes or less.
+There are 18 of them. Besides the features above, they cover a rotation killed midway, an agent that dies, a wrong old key, a second rotation after the first, and a Debian machine booted through UEFI. All 18 passed on the commit merged into `main`.
 
 ## Limits
 
-- The old and new keys must be the same length.
-- Retcon looks for the plain key and common encodings such as base64. It may miss a key that was hashed, encrypted or compressed.
-- Someone who already copied the key still has it. You must also revoke it with the provider.
-- Other systems must change too. A database password, for example, must also be changed in the database.
-- Deleted data can remain on a physical drive until it is overwritten.
-- A copy runs briefly with the old key before it is paused. Quarantine keeps it off the internet and away from other machines.
-- A sleeping machine stays on its own network while it is repaired, so machines on that network can still reach it.
-
-## Requirements
-
-- A Linux server with KVM and kernel 6.17 or later
-- Virtax, with root access to each worker
-- Two workers for the live migration demo
+- The old and the new key must have the same length, from 16 to 1024 bytes.
+- Retcon finds the key as plain text, hexadecimal and base64, also when split between two pages. It misses a key that was encrypted, compressed or changed in another way.
+- If the key was in a **file**, the disk's old blocks still have it after the file is fixed. Virtax never merges disk layers, so those copies go only with the disk. Retcon reports them, and says that the rotation is not done.
+- Binary files with the key, such as databases, are reported and left alone.
+- Files are not looked at in paused machines and in EFI machines. The report says so.
+- One worker at a time. Machines on other workers are listed, not repaired.
+- Machines that share memory layers sleep in turn while those are cleaned, so they do not answer for that time. The more machines share them, the longer it takes.
+- A wipe writes at most 6 GiB in each of three rounds. On a large pool copies can remain, and Retcon says so.
+- A machine without a network device is told by its memory. If two cannot be told apart, Retcon leaves it alone and reports it.
+- Drives with wear levelling can keep old data where no software can reach it.
+- Someone who copied the key still has it. Revoke it with whoever issued it too.
 
 ## Built during the hackathon
 
-Everything in this folder was made during the hackathon, which runs from 21 December 2026 to 2 January 2027.
+Everything here was made for the Virtax Holiday Hackathon. [PLAN.md](PLAN.md) lists the steps.
