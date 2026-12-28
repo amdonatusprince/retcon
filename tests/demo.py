@@ -1,42 +1,26 @@
 """The whole story, with a clock: a key leaks out of a running shop, and is
-rotated out of everything while customers go on paying. It is recorded into
-demo.cast, which `asciinema play` shows again, and its numbers into demo.json."""
+rotated out of everything while customers go on paying. Every command of Retcon
+is in it. It is recorded into demo.cast, which `asciinema play` shows again, its
+numbers into demo.json and each payment into payments.json."""
 import threading
+from cast import Cast
 from retcon import *
 
-SHOP, ADDRESS = "shop.retcon.test", os.environ["VIRTAX_API"]
+SHOP, ASLEEP, ADDRESS = "shop.retcon.test", "asleep.retcon.test", os.environ["VIRTAX_API"]
 POOL = "/var/lib/virtax/pool.img"
-began = time.monotonic()
-cast = open("demo.cast", "w")
-cast.write(json.dumps({"version": 2, "width": 118, "height": 34, "title": "Retcon"}) + "\n")
+cast = Cast("demo.cast")
+show, act, run = cast.show, cast.act, cast.run
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def show(text="", color=""):
-    line = f"\x1b[{color}m{text}\x1b[0m" if color else text
-    cast.write(json.dumps([round(time.monotonic() - began, 3), "o", line + "\r\n"]) + "\n")
-    cast.flush()
-    print(text, flush=True)
+def tool(*args, shown=None, code=False):
+    return run("sudo", "--preserve-env=VIRTAX_API,VIRTAX_API_KEY", f"{BIN}/retcon", *args, shown="retcon " + (shown or " ".join(args)), code=code)
 
 
-def act(text):
-    show()
-    show("# " + text, "1;36")
-    time.sleep(1.5)
-
-
-def run(*command, shown=None):
-    """Runs a command, and shows each line when it comes."""
-    show("$ " + (shown or " ".join(command)), "1")
-    running = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    said = []
-    for line in running.stdout:
-        said.append(line)
-        show(line.rstrip())
-    return running.wait(), "".join(said)
-
-
-def tool(*args, shown):
-    return run("sudo", "--preserve-env=VIRTAX_API,VIRTAX_API_KEY", f"{BIN}/retcon", *args, shown="retcon " + shown)
+def visit(name, path, more=""):
+    """A request from outside, through Virtax's ingress."""
+    call = " ".join(INGRESS) + f" curl -sk --max-time 100 --resolve {name}:443:{ADDRESS} https://{name}{path}{more}"
+    return run("bash", "-c", call, shown=f"curl https://{name}{path}{more}")[1]
 
 
 # Runs in the ingress node's namespace, so it goes the way of a call from outside.
@@ -81,42 +65,97 @@ class Customers(threading.Thread):
 
 agent()
 lab = Lab()
+act("Retcon has six commands. Is everything there that it needs?")
+tool("--help")
+tool("doctor")
+
 act("A shop runs on Virtax. Its payment key came from the secret store.")
 shop = lab.source()
-template = lab.capture(shop, "template")
-fork, sleeper = lab.fork(template, "second"), lab.fork(template, "asleep")
-vx("machine", "hibernate", sleeper, "--wait")
-retcon("accept", "--key", key_file(lab.old))
+old, new = key_file(lab.old), key_file(lab.new)
+tool("accept", "--key", old, shown="accept --key shop.key")
 made("host", "create", SHOP, "--to", f"{shop}:8080")
-was = {m: lab.ask(m) for m in (shop, fork)}
-tool("map", shown="map")
 customers = Customers()
 customers.start()
 customers.wait_for(200)
-show(f"Customers pay, one every 50 ms. The shop's process has been up since its start: {was[shop]['nonce']}")
+visit(SHOP, "/pay")
+template = lab.capture(shop, "template")
+fork, sleeper = lab.fork(template, "second"), lab.fork(template, "asleep")
+made("host", "create", ASLEEP, "--to", f"{sleeper}:8080", "--wakes")
+vx("machine", "hibernate", sleeper, "--wait")
+tool("map")
+was = {m: lab.ask(m) for m in (shop, fork)}
+ONLY = " | jq -c '{pid, nonce, count}'"
+visit(SHOP, "/", ONLY)
 
-act("The key leaks. It is in more places than the store:")
-old, new = key_file(lab.old), key_file(lab.new)
-tool("scan", "--key", old, shown="scan --key leaked.key")
+act("The key leaks. We do what everyone does: change it in the secret store.")
+run("bash", "-c", f"vx secret set {lab.store}/API_KEY < {new}", shown=f"vx secret set {lab.store}/API_KEY < new.key")
+
+act("Now look for the old one.")
+code, said = tool("scan", "--key", old, shown="scan --key leaked.key", code=True)
+check("the scan finds it", code == 2)
 
 act("One command. From its first second, the old key is refused.")
+KNOCK = "ip netns exec vx-ingress curl -skf --max-time 100 --resolve $HOST:443:$ADDRESS https://$HOST/pay"
+open("visit.sh", "w").write(KNOCK + "\n")
 start = time.monotonic()
-code, said = tool("rotate", "API_KEY", "--old", old, "--new", new, "--check", PAY, "--report", "report.json",
-                  shown=f"rotate API_KEY --old leaked.key --new new.key --check '{PAY}'")
+code, said = tool("rotate", "API_KEY", "--old", old, "--new", new, "--check", PAY, "--knock", "sh visit.sh", "--report", "report.json",
+                  shown=f"rotate API_KEY --old leaked.key --new new.key --check '{PAY}' --knock 'sh visit.sh' --report report.json", code=True)
 end = time.monotonic()
 check("the rotation is done", code == 0 and "DONE: the old key is nowhere" in said)
 customers.wait_for(200)
 calls = list(customers.calls)
 
+act("Scan again.")
+code, _ = tool("scan", "--key", old, shown="scan --key leaked.key", code=True)
+check("the scan finds nothing", code == 0)
+
 act("Not by Retcon's word alone: another program reads the raw drive and all memory.")
 left = {"copies on the drive": len(host("trace", POOL, lab.old)), "beside it": len(host("local_copies", POOL, lab.old))}
 show(json.dumps(left))
 check("nothing is left", not any(left.values()), left)
+
+act("Same shop, same process.")
+visit(SHOP, "/", ONLY)
 now = {m: lab.ask(m) for m in was}
 check("no process restarted", all(now[m]["nonce"] == was[m]["nonce"] for m in was))
-vx("machine", "wake", sleeper, "--wait")
-check("the one that slept pays with the new key", pays(sleeper))
-show(f"The shop's process is the same one: {now[shop]['nonce']}. It has the new key: {lab.uses(now[shop], lab.new)}")
+check("they use the new key", all(lab.uses(now[m], lab.new) for m in was))
+
+act("A customer visits the machine that is asleep.")
+phase = f"vx machine get {sleeper} --json | jq -c .phase"
+run("bash", "-c", phase, shown=phase)
+check("the one that slept pays with the new key", "accepted" in visit(ASLEEP, "/pay"))
+run("bash", "-c", phase, shown=phase)
+
+act("What an agent reads: a report, and an exit code.")
+FIELDS = "{old, new, on_the_drive, machines: (.machines | length), points: (.points | length), problems}"
+run("sudo", "jq", FIELDS, "report.json", shown=f"jq '{FIELDS}' report.json")
+tool("scan", "--key", old, "--json", shown="scan --key leaked.key --json", code=True)
+
+act("The guard watches. It keeps hashes, not the key.")
+run("sudo", "cat", "/var/lib/retcon/revoked.json", shown="cat /var/lib/retcon/revoked.json")
+show("")
+show("$ retcon guard --every 1 --metrics 127.0.0.1:9469", "1")
+watching = subprocess.Popen(["sudo", "--preserve-env=VIRTAX_API,VIRTAX_API_KEY", f"{BIN}/retcon", "guard", "--every", "1", "--metrics", "127.0.0.1:9469"],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+heard = []
+threading.Thread(target=lambda: [(heard.append(line), show(line.rstrip())) for line in watching.stdout], daemon=True).start()
+time.sleep(8)
+act("The old key comes back, on purpose: a program that has it calls again and again. Then a snapshot.")
+again = f"K={lab.old}; while :; do wget -qO- --header \"Authorization: Bearer $K\" http://10.64.255.200/; sleep 0.2; done"
+vx("machine", "exec", shop, "--", "sh", "-c", f"nohup sh -c '{again}' >/dev/null 2>&1 &", tries=5)
+back = made("machine", "capture", shop, "--name", "after", tries=20)
+for _ in range(60):
+    if any(back in line for line in heard):
+        break
+    time.sleep(0.5)
+check("the guard flags it", any(back in line for line in heard), heard)
+label = f"vx point get {back} --json | jq -c .labels"
+run("bash", "-c", label, shown=label)
+code, _ = tool("guard", "--once", code=True)
+check("looking once exits with 2", code == 2)
+if os.environ.get("DASHBOARD"):
+    time.sleep(45)
+    subprocess.run([f"{HERE}/dashboard.sh", "picture", "dashboard.png"], check=True)
 
 inside = [call for call in calls if call[1] >= start and call[0] <= end]
 good = [call for call in inside if call[2] == 200]
@@ -137,7 +176,10 @@ act("The numbers of this run")
 for name, value in numbers.items():
     if name != "steps":
         show(f"{name:<42} {value}")
-cast.close()
+# On the recording's clock.
+json.dump({"start": round(start - cast.began, 3), "end": round(end - cast.began, 3),
+           "calls": [[round(at - cast.began, 3), round(until - cast.began, 3), status] for at, until, status in list(customers.calls)]}, open("payments.json", "w"))
+subprocess.run(["sudo", "pkill", "-x", "retcon"])
 subprocess.run(["sudo", "pkill", "-f", "[h]ttp.client, socket, ssl"])
 recorded = open("demo.cast").read()
 check("no key is in the recording", lab.old not in recorded and lab.new not in recorded)

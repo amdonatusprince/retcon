@@ -1,6 +1,8 @@
 """A machine with a system of its own, Debian, booted through UEFI. Nothing of
-Virtax or Retcon runs in it: its memory is repaired from the outside."""
+Virtax or Retcon runs in it: its memory is repaired from the outside. The
+repair is recorded into debian.cast."""
 import base64, gzip
+from cast import Cast
 from retcon import *
 
 IMAGE_URL = "https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericcloud-amd64.raw"
@@ -77,10 +79,16 @@ was = call()
 point = lab.capture(machine, "leaked")
 found = json.loads(retcon("scan", "--key", key_file(lab.old), "--json", fails=True).stdout)
 say("found", found["points"])
-done = rotate(lab, "--check", PAY, "--report", "report.json")
+cast = Cast("debian.cast")
+cast.run("bash", "-c", " ".join(INGRESS) + f" curl -sk --resolve {NAME}:443:{ADDRESS} https://{NAME}/pay", shown=f"curl https://{NAME}/pay")
+_, said = cast.run("sudo", "--preserve-env=VIRTAX_API,VIRTAX_API_KEY", f"{BIN}/retcon", "rotate", "API_KEY", "--old", key_file(lab.old), "--new", key_file(lab.new),
+                   "--check", PAY, "--report", "report.json", shown="retcon rotate API_KEY --old leaked.key --new new.key --report report.json", code=True)
+cast.run("bash", "-c", " ".join(INGRESS) + f" curl -sk --resolve {NAME}:443:{ADDRESS} https://{NAME}/pay", shown=f"curl https://{NAME}/pay")
+recorded = open("debian.cast").read()
+check("no key is ever printed", lab.old not in recorded and lab.new not in recorded)
 report = json.load(open("report.json"))
 check("it is repaired, and its point replaced", machine in report["machines"] and point in report["points"], report["machines"])
-check("the report says what was not looked at", "files not looked at, not checked" in done.stdout)
+check("the report says what was not looked at", "files not looked at, not checked" in said)
 now = call()
 check("the program has the new key, and never restarted", now.split() == [sha(lab.new), was.split()[1]], now)
 check("and pays with it", "accepted" in call("/pay"))

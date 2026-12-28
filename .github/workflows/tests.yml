@@ -3,6 +3,8 @@ on:
   push:
     branches: [build]
   workflow_dispatch:
+    inputs:
+      record: { description: Only record the demo, type: boolean, default: false }
 permissions:
   contents: read
 concurrency:
@@ -12,6 +14,7 @@ env:
   CARGO_TERM_COLOR: never
 jobs:
   check:
+    if: ${{ !inputs.record }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -21,6 +24,7 @@ jobs:
       - run: cargo clippy -q --workspace --all-targets -- -D warnings
       - run: cargo test -q --workspace
   build:
+    if: ${{ !inputs.record }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -62,4 +66,41 @@ jobs:
         if: failure()
         run: |
           tail -50 agent.log || true
+          sudo journalctl --no-pager -n 80 -u 'virtax-*' | cut -c1-400 || true
+  record:
+    if: ${{ inputs.record }}
+    name: record ${{ matrix.test }}
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [demo, efi]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+            /usr/share/swift /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/PyPy
+      - name: Build and install, as the README says
+        run: |
+          rustup target add x86_64-unknown-linux-musl
+          python3 tests/cast.py build.cast 'cargo build --release' bash -c '
+            cargo build --release -p retcon
+            CARGO_TARGET_DIR=target/static cargo build --release --target x86_64-unknown-linux-musl -p retcon-agent -p retcon-witness -p retcon-guest'
+          mkdir bin; cp target/release/retcon target/static/x86_64-unknown-linux-musl/release/retcon-{agent,witness,guest} bin/
+          SERVICES=$PWD/deploy/images.sh python3 tests/cast.py install.cast 'SERVICES=$PWD/deploy/images.sh proofs/install.sh' proofs/install.sh
+          ! grep -qF "$(cat "$RUNNER_TEMP/virtax-install/.virtax-state/api-key")" *.cast
+      - if: matrix.test == 'demo'
+        run: tests/dashboard.sh up
+      - run: DASHBOARD=1 python3 tests/${{ matrix.test }}.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "record-${{ matrix.test }}", path: "*.cast\ndemo.json\npayments.json\ndashboard.png", retention-days: 30 }
+      - name: What the programs said
+        if: failure()
+        run: |
+          tail -50 agent.log || true
+          docker logs --tail 40 grafana || true
+          docker logs --tail 40 prometheus || true
           sudo journalctl --no-pager -n 80 -u 'virtax-*' | cut -c1-400 || true
