@@ -35,6 +35,16 @@ After that, `retcon guard` flags any new point that contains a revoked key. It k
 
 Retcon uses exact matching and repeatable checks. It does not use AI.
 
+## What is new
+
+Changing a key in a secret store only helps machines that start later. Retcon repairs the ones that already exist:
+
+- It replaces a key in a running machine's memory without restarting the program.
+- It repairs saved snapshots by fixing and testing a sealed copy, then replacing the original.
+- It clears the old key from frozen memory layers and freed drive space, then scans again to prove it.
+
+Virtax provides the snapshots, pausing, networks and storage. Retcon adds the search, the repair, the cleanup and the proof.
+
 ## Results
 
 Measured by [tests/demo.py](tests/demo.py) on a GitHub-hosted runner with Virtax 0.1.24. A shop, a second machine, a sleeping machine and a snapshot all hold the leaked key, while a customer calls the shop about every 50 ms through Virtax's ingress.
