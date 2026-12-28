@@ -73,10 +73,11 @@ fn metrics() -> String {
     )
 }
 
+/// Prometheus takes no metrics from an answer that does not name its format.
 fn send(stream: &mut TcpStream, status: &str, body: &str) -> Result<()> {
     write!(
         stream,
-        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nContent-Type: text/plain; version=0.0.4\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )?;
     Ok(())

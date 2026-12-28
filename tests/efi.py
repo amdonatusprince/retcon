@@ -82,7 +82,7 @@ say("found", found["points"])
 cast = Cast("debian.cast")
 cast.run("bash", "-c", " ".join(INGRESS) + f" curl -sk --resolve {NAME}:443:{ADDRESS} https://{NAME}/pay", shown=f"curl https://{NAME}/pay")
 _, said = cast.run("sudo", "--preserve-env=VIRTAX_API,VIRTAX_API_KEY", f"{BIN}/retcon", "rotate", "API_KEY", "--old", key_file(lab.old), "--new", key_file(lab.new),
-                   "--check", PAY, "--report", "report.json", shown="retcon rotate API_KEY --old leaked.key --new new.key --report report.json", code=True)
+                   "--check", PAY, "--report", "report.json", shown=f"retcon rotate API_KEY --old leaked.key --new new.key --check '{PAY}' --report report.json", code=True)
 cast.run("bash", "-c", " ".join(INGRESS) + f" curl -sk --resolve {NAME}:443:{ADDRESS} https://{NAME}/pay", shown=f"curl https://{NAME}/pay")
 recorded = open("debian.cast").read()
 check("no key is ever printed", lab.old not in recorded and lab.new not in recorded)

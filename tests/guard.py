@@ -30,6 +30,9 @@ told = fetch("http://127.0.0.1:9469/metrics")
 check("the metrics tell of it", "retcon_flagged_points_total 1" in told and 'retcon_drive_copies{when="after"} 0' in told, told)
 told = fetch("http://10.64.255.200/metrics")
 check("and the witness of the calls it accepted", 'result="accepted"} 0' not in told and 'result="accepted"}' in told, told)
+kind = lambda url: subprocess.run(["curl", "-sf", "--max-time", "5", "-o", "/dev/null", "-w", "%{content_type}", url], text=True, capture_output=True).stdout
+kinds = [kind("http://127.0.0.1:9469/metrics"), kind("http://10.64.255.200/metrics")]
+check("Prometheus takes both: they name their format", all("version=0.0.4" in one for one in kinds), kinds)
 subprocess.run(["sudo", "pkill", "-x", "retcon"])
 once = retcon("guard", "--once", fails=True)
 check("looking once exits with 2", once.returncode == 2 and back in once.stdout, once.stdout)
