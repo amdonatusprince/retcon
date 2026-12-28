@@ -1,0 +1,37 @@
+name: proofs
+on:
+  push:
+    branches: [proofs]
+    paths: ['proofs/**', '.github/workflows/proofs.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: proofs-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  proof:
+    name: ${{ matrix.run }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Where Virtax puts things differs from run to run, so the wipe runs a few times.
+        run: [rewrite.py fd, rewrite.py proc, layers.py one, layers.py two 1, layers.py two 2, layers.py two 3, layers.py two 4]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      # Virtax wants 20 GiB free. Only here: this machine is thrown away after the run.
+      - name: Make room on the runner
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+            /usr/share/swift /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/PyPy
+          df -h / | tail -1
+      - run: proofs/install.sh
+      - run: python3 proofs/${{ matrix.run }}
+      - name: What Virtax said
+        if: failure()
+        run: |
+          sudo find /var/lib/virtax -name 'held*' | head
+          sudo journalctl --no-pager -n 120 -u 'virtax-*' | cut -c1-400 || true
+          sudo dmesg | tail -30
