@@ -7,7 +7,10 @@ source = lab.source()
 point = lab.capture(source, "leaked")
 fork = lab.fork(point, "fork")
 
+# Paused, so that both read the same memory: a running program makes copies and drops them.
+vx("machine", "pause", fork, "--wait")
 theirs, ours = host("scan", fork, lab.old), ask(ask="scan", machine=fork, key=coded(lab.old))
+vx("machine", "resume", fork, "--wait")
 say("proofs", theirs), say("agent", ours)
 check("it sees the key as it is and in hexadecimal", ours["seen"].get("plain") and ours["seen"].get("hex"))
 check("as many copies as the proofs' scanner", all(ours["seen"].get(a, 0) >= theirs["seen"].get(b, 0) for a, b in [("plain", "raw"), ("hex", "hex")]))
