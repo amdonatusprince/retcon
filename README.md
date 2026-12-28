@@ -51,11 +51,11 @@ Measured by [tests/demo.py](tests/demo.py) on a GitHub-hosted runner with Virtax
 
 | | |
 |---|---|
-| Whole rotation | 107 s |
-| Successful payments during it | 1,463 |
-| Refused or failed payments during it | 40 |
-| Longest time without a successful payment | 2.7 s |
-| Old copies on the drive | 19 before, 0 after |
+| Whole rotation | 94 s |
+| Successful payments during it | 1,351 |
+| Refused or failed payments during it | 28 |
+| Longest time without a successful payment | 1.8 s |
+| Old copies on the drive | 13 before, 0 after |
 | Processes restarted | 0 |
 
 These are from one run, and times vary with the host. A rotation of eight machines started from one snapshot took 207 s.
